@@ -305,3 +305,77 @@ was 114,696,192–123,535,360 bytes, with peak working set 123,858,944 bytes;
 100K / 1M. Memory counters are process-level observations with the limitations
 above, not evidence that worker stacks cost nothing. All 3,360 measured batches
 completed exact ordered-vector checks (5,040 cursor scans), plus warmups.
+
+## AVX2 experiment: keep scalar
+
+L10 removed the AVX2 first-code-unit filter after 30 paired baselineA / AVX2 /
+baselineB runs per workload on the same frozen L4 seed-42 corpus. This was an
+independent experiment against the retained scalar implementation: L8 parallel
+and L9 refinement variants had already been removed, so no retained accelerators
+exist to combine. The machine was an Intel Core Ultra 7 258V with 8 logical
+processors; Windows x64, MSVC 14.42, Release. Actual AVX2 executed in the differential
+fixture (26,968 comparisons including guard pages and forced feature disablement).
+
+The 100K and 1M corpora retain checksums 2308702602871994704 and
+13516740262262335517. All seven original L4 queries and options are unchanged.
+Additional common-first (`a`) and absent rare-first (`q`) probes scan the same
+ordered corpus with names <=32 and >32 UTF-16 units selected separately; these
+are diagnostic slices, not new corpora. Each of the 1,980 measured scans compared
+its complete ordered ID vector against a fresh scalar warmup, outside timing.
+
+| 1M workload | Scalar A / B first p95 ms | AVX2 first p95 ms | Scalar A / B all p95 ms | AVX2 all p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| absent | 143.710 / 141.312 | 244.263 | 143.710 / 141.312 | 244.263 |
+| rare | 163.082 / 161.618 | 294.002 | 163.082 / 161.618 | 294.002 |
+| common | 65.783 / 62.377 | 89.680 | 174.634 / 156.914 | 236.650 |
+| all-hit | 0.0159 / 0.0193 | 0.0138 | 178.053 / 160.191 | 171.466 |
+| short names, common-first | 2.120 / 2.046 | 2.042 | 127.159 / 141.670 | 152.686 |
+| long names, rare-first | 34.604 / 34.122 | 40.114 | 34.604 / 34.122 | 40.114 |
+
+For absent 1M queries the baseline exhaustion ranges were 134.814–145.951 and
+135.455–141.839 ms versus AVX2 230.510–248.041 ms. For all-hit scans AVX2 lies
+inside baseline spread (133.966–181.153 and 134.792–167.549 ms), with first-page
+differences too small and unstable to justify dispatch. The long-name common-first
+probe also overlaps baseline spread; no robust target workload gain was found.
+The 100K runs show the same broad regression (rare exhaustion p95 7.549 ms versus
+3.547 / 4.284 ms). Unsupported physical hardware was not measured; synthetic
+feature-matrix and forced-disable tests covered fallback before removal.
+
+CPU accounting uses process kernel+user time and is coarse (15.625 ms steps).
+At 1M, absent CPU p95 was 140.625 / 140.625 ms scalar versus 250 ms AVX2.
+Process peak working set was 16,584,704 bytes at 100K and 122,589,184 at 1M;
+private usage includes vectors, corpus and runtime, and is reported per sample.
+These are shared-process observations, not isolated accelerator memory estimates.
+Neither variant has a per-entry accelerator index: extra snapshot bytes and
+accelerator-specific update work are zero. Corpus generation, validation and sort
+cost 52.520 / 903.807 ms at 100K / 1M, shared by both variants. Query matcher state
+contains an extra copied literal in the prototype. NTFS update and compiler wall
+time were not remeasured; removal leaves their production implementation and
+build sources unchanged. The experimental build added two translation units.
+
+The measurement loop starts after matcher construction and output reservation,
+records arrival of the 50th hit (or exhaustion), then scans to exhaustion. It
+isolates scan behavior; timings exclude public C ABI overhead, query construction,
+cancellation and consumer delays. Baselines and variant use the same loop. These
+limits strengthen the removal decision because even the isolated filter regresses.
+Raw samples and nearest-rank p95/min/max/CPU/memory summaries are in
+`measurements/simd-{100k,1m,summary}.csv`. Regenerate the summary with:
+
+```powershell
+python docs/measurements/summarize_simd.py > docs/measurements/simd-summary.csv
+```
+
+To reproduce the discarded experiment, extract `measurements/simd-prototype.zip`
+and apply its `simd-prototype.patch` to a separate clean checkout at
+`ae23b649c0a42954c1a907d2b809fcbabc09c7f7`. Configure and build Release, then run:
+
+```powershell
+ctest --preset release --output-on-failure --no-tests=error -R simd_diff
+./out/build/release/Release/simd_bench.exe 100000 simd-100k.csv
+./out/build/release/Release/simd_bench.exe 1000000 simd-1m.csv
+```
+
+The archive is outside build targets. Production retains unconditional scalar
+matching on every CPU, with no CPU dispatch or public experiment switch.
+`simd_fallback` compares scalar and paged C ABI results to the independent oracle
+for all seven L4 workloads in both matching modes, including non-ASCII fallback.
