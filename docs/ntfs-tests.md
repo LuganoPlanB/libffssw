@@ -60,8 +60,9 @@ ctest --preset debug --output-on-failure --no-tests=error -V -R '^(ntfs_inventor
 Remove-Item Env:FFSSW_TEST_NTFS_DRIVE
 ```
 
-Stop the helper with Ctrl+C when you're done. It also stops after two hours
-of inactivity. The project never elevates a test executable or installs a service.
+The helper waits indefinitely between clients. Stop it with Ctrl+C when
+you're done or send a shutdown request. Only the helper needs administrator
+rights for these tests. The project never installs a service.
 
 ## Read the results
 
