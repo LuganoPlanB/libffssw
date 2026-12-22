@@ -2,9 +2,24 @@
 from pathlib import Path
 import re
 import subprocess
+import xml.etree.ElementTree as ET
 from urllib.parse import unquote
 
-Path('out/docs').mkdir(parents=True, exist_ok=True)
+repo = "https://github.com/LuganoPlanB/libffssw"
+layout = Path("out/docs/layout.xml")
+layout.parent.mkdir(parents=True, exist_ok=True)
+# Keep Doxygen's native layout, including sections added in later versions.
+subprocess.run(["doxygen", "-l", str(layout)], check=True)
+tree = ET.parse(layout)
+menu = tree.find("navindex")
+labels = {"mainpage": "Getting started", "pages": "Guides", "topics": "API reference"}
+for tab in menu:
+    if tab.get("type") in labels:
+        tab.set("title", labels[tab.get("type")])
+menu.find("tab[@type='pages']").set("intro", "Choose a guide for your search.")
+menu.find("tab[@type='topics']").set("intro", "Browse the C functions by task.")
+ET.SubElement(menu, "tab", type="user", title="GitHub", url=repo)
+tree.write(layout, encoding="utf-8", xml_declaration=True)
 subprocess.run(["doxygen", "Doxyfile"], check=True)
 site = Path("out/docs/html")
 
@@ -33,7 +48,14 @@ for name in functions:
         raise SystemExit(f"Undocumented export {name}")
 if not functions or "wmain" not in pages["index.html"]:
     raise SystemExit("Missing ABI manifest or C example")
+if repo not in (site / "menudata.js").read_text(encoding="utf-8"):
+    raise SystemExit("Missing GitHub menu entry")
 for page, html in pages.items():
+    if page != "doxygen_crawl.html":
+        footer = html.partition('<footer class="project-footer">')[2]
+        for item in ("Denis Roio, Plan-B foundation", "GPL-3.0-or-later", f'href="{repo}"'):
+            if item not in footer:
+                raise SystemExit(f"{page} has an incomplete footer")
     for link in re.findall(r'(?:href|src)="([^"]+)"', html):
         if ":" in link:
             continue

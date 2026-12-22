@@ -103,3 +103,30 @@ dl.warning { background: #fff8df; border-color: #ffb604; }
   .memberdecls tr[class^="memitem"] { display: grid; }
   .memberdecls .mdescLeft { display: none; }
 }
+
+.project-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6rem 1.4rem;
+  align-items: baseline;
+  position: relative;
+  margin-top: 3rem;
+  padding: 1.5rem 0 0;
+  color: var(--night);
+  font-size: 14px;
+}
+.project-footer::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--spectrum);
+}
+.project-footer span { margin-right: auto; }
+.project-footer a, #main-menu a[href="https://github.com/LuganoPlanB/libffssw"] {
+  font-weight: 650;
+  color: var(--link);
+}
+#main-menu a[href="https://github.com/LuganoPlanB/libffssw"]::after {
+  content: " ↗";
+}

@@ -1,8 +1,8 @@
 /** @file libffssw.h
  * @brief The Fastest File System Search in the West. Windows x64, C ABI 1.
  *
- * Strings use UTF-16 code units. Input lengths exclude the terminator.
- * Callers retain their buffers. Only library release functions destroy handles.
+ * Count string lengths in UTF-16 code units. Omit the terminator from input lengths.
+ * You own the buffers you pass in. Use the matching release function for each handle.
  * Exceptions never cross the ABI. Allocation failures map to FFSSW_OUT_OF_MEMORY
  * and unexpected exceptions to FFSSW_INTERNAL_ERROR.
  */
@@ -36,7 +36,7 @@ typedef int32_t ffssw_status;
 #define FFSSW_OUT_OF_MEMORY ((ffssw_status)2) /**< Allocation failed. */
 #define FFSSW_INTERNAL_ERROR ((ffssw_status)3) /**< Unexpected internal failure. */
 #define FFSSW_BUFFER_TOO_SMALL ((ffssw_status)4) /**< Measure or retry with the required capacity. */
-#define FFSSW_CANCELLED ((ffssw_status)5) /**< Caller requested cancellation. */
+#define FFSSW_CANCELLED ((ffssw_status)5) /**< The caller cancelled the operation. */
 #define FFSSW_IO_ERROR ((ffssw_status)6) /**< Filesystem or journal operation failed. */
 #define FFSSW_PARTIAL ((ffssw_status)7) /**< Usable result with incomplete coverage. Check skipped. */
 #define FFSSW_UNSUPPORTED ((ffssw_status)8) /**< Provider or operation unavailable. */
@@ -78,11 +78,11 @@ typedef struct ffssw_volume_cursor {
     uint64_t journal_id; /**< USN journal instance. */
     int64_t next_usn; /**< Next journal position to read. */
 } ffssw_volume_cursor;
-/** @brief Build a trusted local NTFS inventory.
+/** @brief Index the names on a trusted local NTFS volume.
  *
- * Requires volume access and an active USN journal. Never elevates or changes journal settings.
- * Directory listings reconcile hard links. Denied, unresolved or reparse subtrees can limit coverage.
- * Call ffssw_refresh() to catch up after ingestion.
+ * You need volume access and an active USN journal. The library never requests elevation or changes the journal.
+ * The scanner checks directory listings for hard links. It can miss names if access fails, a parent is missing or a reparse point blocks traversal.
+ * Call ffssw_refresh() after the initial scan to pick up changes that happened during it.
  * @warning Volume metadata can reveal otherwise hidden names. Keep the index private.
  *
  * @param[in] drive One local ASCII drive letter, e.g. 'D'.
@@ -108,10 +108,10 @@ typedef struct ffssw_generation {
     uint64_t generation; /**< Publication number for this index. */
     uint32_t state; /**< One of the FFSSW_GENERATION_* values. */
 } ffssw_generation;
-/** @brief Replay changes through a captured journal end.
+/** @brief Apply changes up to the journal position captured by this call.
  *
- * Writers serialize. Failure preserves the previous snapshot and cursor.
- * Existing queries keep their original generation. Use ffssw_get_generation() to check state.
+ * Only one writer runs at a time. If the update fails, the previous snapshot and cursor remain available.
+ * Existing queries still see their original results. Check the index state with ffssw_get_generation().
  *
  * @param[in] index Live NTFS index.
  * @param[in] cancel Optional polling callback or NULL.
@@ -119,10 +119,10 @@ typedef struct ffssw_generation {
  * @return FFSSW_OK or FFSSW_PARTIAL on publication, otherwise a status code.
  */
 FFSSW_API ffssw_status ffssw_refresh(ffssw_index *index, ffssw_scan_cancel cancel, void *context);
-/** @brief Replace lost journal history with a new inventory.
+/** @brief Scan the volume again after a gap in journal history.
  *
- * Writers serialize. Failure preserves the previous snapshot and cursor.
- * Existing queries keep their original generation. Use ffssw_get_generation() to check state.
+ * Only one writer runs at a time. If the update fails, the previous snapshot and cursor remain available.
+ * Existing queries still see their original results. Check the index state with ffssw_get_generation().
  *
  * @param[in] index Live NTFS index.
  * @param[in] cancel Optional polling callback or NULL.
@@ -132,16 +132,16 @@ FFSSW_API ffssw_status ffssw_refresh(ffssw_index *index, ffssw_scan_cancel cance
 FFSSW_API ffssw_status ffssw_rebuild(ffssw_index *index, ffssw_scan_cancel cancel, void *context);
 /** @brief Read the current state and coverage together.
  *
- * Folder snapshots are static. Fresh NTFS snapshots can still have omissions and do not monitor subsequent changes automatically.
+ * Folder snapshots stay fixed. A fresh NTFS snapshot may still have missing names. Call ffssw_refresh() to see later changes.
  *
  * @param[in] index Folder or volume index.
  * @param[out] out Caller-owned metadata.
  * @return FFSSW_OK or an error code.
  */
 FFSSW_API ffssw_status ffssw_get_generation(const ffssw_index *index, ffssw_generation *out);
-/** @brief Prevent publication and wait for an active writer.
+/** @brief Stop updates and wait for the current writer to finish.
  *
- * Queries remain usable. Join callers before releasing the index.
+ * Queries still work. Wait for all calls to finish before releasing the index.
  *
  * @param[in] index Live NTFS index.
  * @return FFSSW_OK on success or FFSSW_UNSUPPORTED for folder indexes.
@@ -152,11 +152,11 @@ FFSSW_API ffssw_status ffssw_shutdown(ffssw_index *index);
 /** @defgroup cache Private checkpoints
  * @{
  */
-/** @brief Save a fresh NTFS generation, including cursor and coverage.
+/** @brief Save a fresh NTFS snapshot with its journal position and skipped count.
  *
  * Use an existing private directory owned by the process user with only that user in its DACL.
- * The file and all ancestors must be local and free of reparse points. Exclude concurrent
- * same-user path changes. The checksum detects corruption and provides no authentication.
+ * Use a local path without reparse points. Keep other processes running under your account
+ * from changing this path during the save. The checksum detects corruption but cannot authenticate the file.
  * Oversized saves return FFSSW_INVALID_ARGUMENT before replacement. Saving is always explicit.
  *
  * @param[in] index Volume index.
@@ -165,11 +165,11 @@ FFSSW_API ffssw_status ffssw_shutdown(ffssw_index *index);
  * @return FFSSW_OK, FFSSW_STALE, FFSSW_ACCESS_DENIED or another error code.
  */
 FFSSW_API ffssw_status ffssw_checkpoint(const ffssw_index *index, const uint16_t *path, size_t path_units);
-/** @brief Validate a checkpoint and catch up before publication.
+/** @brief Load a checkpoint and apply changes before returning the index.
  *
  * Use the private location required by ffssw_checkpoint(). Unsafe permissions fail with FFSSW_ACCESS_DENIED.
  * Missing, corrupt, incompatible or stale checkpoints trigger a fresh inventory.
- * Validation budgets 512 MiB for input and working storage together. Check coverage with ffssw_get_generation().
+ * The file and working storage must fit in 512 MiB together. Check the skipped count with ffssw_get_generation().
  *
  * @param[in] drive One local ASCII drive letter, e.g. 'D'.
  * @param[in] path Absolute local checkpoint filename without embedded NUL.
@@ -187,10 +187,10 @@ FFSSW_API ffssw_status ffssw_restore_volume(uint16_t drive, const uint16_t *path
 /** @defgroup folder Folder scanning
  * @{
  */
-/** @brief Scan a local tree synchronously with caller credentials.
+/** @brief Scan a local folder and its descendants using your Windows permissions.
  *
- * Reparse roots are rejected. Reparse descendants are listed without traversal.
- * Concurrent changes can affect traversal. Cancellation returns no index.
+ * The scan runs on the calling thread. It rejects a reparse point at the root and lists nested reparse points without following them.
+ * Moving or replacing files during a scan can change the results. Cancelling the scan returns no index.
  * @note FFSSW_PARTIAL still transfers ownership. Release the index even if you reject incomplete results.
  *
  * @param[in] root Absolute local drive directory without embedded NUL.
@@ -212,9 +212,9 @@ FFSSW_API ffssw_status ffssw_open_folder(const uint16_t *root,
 #define FFSSW_MATCH_EXACT UINT32_C(0) /**< Case-sensitive literal substring. */
 #define FFSSW_MATCH_IGNORE_CASE UINT32_C(1) /**< Ordinal case-insensitive substring. */
 
-/** @brief Copy a literal and pin the current snapshot.
+/** @brief Start a search on the current snapshot and copy the search term.
  *
- * Matches basenames without normalization. Ignore-case compares fixed UTF-16 windows using Windows ordinal rules.
+ * The query searches names without Unicode normalization. Case-insensitive searches compare fixed-length UTF-16 substrings using Windows ordinal rules.
  * Results sort by raw unsigned UTF-16 basename, then ID. You may release the index after creation.
  *
  * @param[in] index A folder or volume index.
@@ -238,16 +238,16 @@ FFSSW_API ffssw_status ffssw_query_create(const ffssw_index *index,
  */
 FFSSW_API ffssw_status ffssw_query_next(ffssw_query *query,
     ffssw_entry_id *ids, size_t capacity, size_t *written);
-/** @brief Permanently request cooperative cancellation.
+/** @brief Ask the reader to stop. You cannot resume a cancelled query.
  *
- * May race a reader. Wait for all callers before release.
+ * You can call this while another thread reads results. Wait for both calls to finish before release.
  *
  * @param[in] query Query or NULL.
  */
 FFSSW_API void ffssw_query_cancel(ffssw_query *query);
 /** @brief Measure or copy a relative path with backslash separators.
  *
- * A short buffer is untouched. Retry with the reported capacity.
+ * If the buffer is too small, the library leaves it untouched. Retry with the reported capacity.
  *
  * @param[in] query Query that supplied the ID.
  * @param[in] id Snapshot-local ID. Root ID zero yields an empty path.
@@ -260,14 +260,14 @@ FFSSW_API ffssw_status ffssw_path_copy(const ffssw_query *query,
     ffssw_entry_id id, uint16_t *buffer, size_t capacity, size_t *required);
 /** @brief Release an owned query.
  *
- * Join all callers first. Double release is invalid.
+ * Wait for all calls to finish. Release each handle only once.
  *
  * @param[in] query Live handle or NULL.
  */
 FFSSW_API void ffssw_query_release(ffssw_query *query);
 /** @brief Release an owned index.
  *
- * Join all callers first. Double release is invalid. Existing queries retain their snapshots.
+ * Wait for all calls to finish. Release each handle only once. Existing queries retain their snapshots.
  *
  * @param[in] index Live handle or NULL.
  */

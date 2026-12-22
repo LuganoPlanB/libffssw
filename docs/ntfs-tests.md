@@ -1,73 +1,102 @@
-# Disposable NTFS tests
+# Test NTFS indexing
 
-`ntfs_records`, `ntfs_inventory`, `ntfs_pipe_protocol` and
-`ntfs_pipe_transport` run synthetic tests without privileged filesystem access.
-The transport test uses a real local pipe, delayed reads, acknowledgements and
-reconnects. Its default ACL grants the launching user only; the optional
-`ntfs_pipe_transport --runner` additionally tests the local fixture account
-when installed.
+Most tests run without administrator rights. Start with a Debug build and run
+the following commands from the repository root.
 
-`ntfs_inventory_live` is separate and returns skip code 77 unless
-`FFSSW_TEST_NTFS_DRIVE=D` explicitly designates the disposable NTFS target.
-It creates a new child of `D:\libwinsearch-fixture`, tests seven paths including
-two hard links, Unicode and nested directories, and removes only that child.
-It compares path and full object identity sets. A passing fixture comparison
-does not imply complete visibility of protected volume metadata; the output
-reports those coverage issues separately. Never designate a system drive.
+```powershell
+ctest --preset debug --output-on-failure --no-tests=error -R 'ntfs_|journal_|cache_'
+```
 
-The test-only [ntfs_test_daemon](https://github.com/LuganoPlanB/libffssw/blob/main/tests/ntfs_test_daemon.cpp) is a standalone static CRT executable with
-only Windows system DLL dependencies. A user may manually launch one copy in
-an administrator shell when direct USN access is denied to the test process:
+Four tests need a disposable NTFS volume. They return skip code 77 unless you
+set `FFSSW_TEST_NTFS_DRIVE=D`. A skipped test tells you nothing about live
+volume access.
+
+## What you can test without a volume
+
+- `ntfs_records`, `ntfs_inventory` and `ntfs_pipe_protocol` use synthetic data.
+- `ntfs_pipe_transport` uses a local pipe to test delayed reads, acknowledgements
+  and reconnects. By default only the user who starts the test can connect.
+  Run `ntfs_pipe_transport --runner` to include the local fixture account if installed.
+- `journal_replay` and `journal_live` simulate duplicate batches, split renames,
+  hard links, reused references, changes during a scan, parent moves and gaps
+  in journal history. They also test publication, cancellation and shutdown
+  races. A 20,000-entry case checks that a change affects only the relevant
+  parents and that a refresh with no changes reuses the snapshot.
+- Run `ctest --preset debug --output-on-failure -R cache` to focus on checkpoints.
+  With a Release build, `out/build/release/Release/cache_restore.exe --bench`
+  compares reading and validating a checkpoint with building the million-entry
+  seed-42 corpus. The numbers describe one process with an uncontrolled disk
+  cache. They can't establish a general speedup.
+
+## Run the four live tests
+
+Use a disposable NTFS drive mounted at `D:` with an active USN journal and a
+writable `D:\libwinsearch-fixture` directory. **Never use a system drive.**
+The tests create their own subdirectories and remove only those they created.
+The helper can see metadata across the volume, including names outside the
+fixture directory.
+
+Build the [test helper](https://github.com/LuganoPlanB/libffssw/blob/main/tests/ntfs_test_daemon.cpp)
+and put the reviewed executable in a separate run directory. Open an
+administrator shell there. Run `mountvol` first, check the volume identity,
+then substitute the GUID it reports in the second command.
 
 ```powershell
 mountvol D:\ /L
-& .\ntfs_test_daemon.exe '\\?\Volume{EXPECTED-GUID}\' --allow-fixture-runner
+& .\ntfs_test_daemon.exe '\\?\Volume{EXPECTED-GUID}\'
 ```
 
-The executable checks the supplied GUID against D:, opens that GUID once for
-read access, checks NTFS and pins the handle. The optional switch resolves only
-the local `COMPUTER\CodexSandboxOffline` user, discloses metadata sharing on the
-console, and grants that account read/write pipe data, attributes and
-synchronization rights (0x12019B). It cannot change the pipe ACL or create an
-instance. The owner retains full pipe rights. Without the switch only the owner
-can connect. No broad groups or arbitrary account options are accepted.
+By default only the owner can connect. If the tests run under the local
+`COMPUTER\CodexSandboxOffline` account, add `--allow-fixture-runner` to the
+second command. The helper announces that it will share metadata with that
+account. It accepts no other account names or groups.
 
-The first-instance pipe rejects remote clients, has a medium integrity label,
-and uses fixed 32-byte versioned requests. Clients use identification-level
-security quality of service so the broker cannot impersonate them. Allowed
-operations are fixed NTFS volume data, existing journal state, MFT enumeration,
-nonblocking journal reads with a checked journal ID and cursor, and shutdown.
-The broker constructs every FSCTL input; clients cannot supply paths, raw
-control codes, sizes, writes or commands. Responses are capped at 64 KiB.
-Reads, writes and response acknowledgements have five-second deadlines.
-Idle shutdown occurs after two hours; Ctrl+C also stops the process. It never
-installs a service, executes client code or changes journal settings.
-
-The broker exposes disposable D: metadata to its allowed users. Use it only
-for this fixture, run its reviewed binary from a separate run directory, and
-stop it after the authorized tests. Production code always uses direct I/O;
-only the test executable injects the pipe adapter.
-
-With the broker showing READY:
+Wait for `READY`. In your ordinary Developer PowerShell, run the tests from
+the repository root.
 
 ```powershell
-$env:FFSSW_TEST_NTFS_DRIVE='D'
-ctest --preset debug --output-on-failure --no-tests=error -V -R '^ntfs_inventory_live$'
+$env:FFSSW_TEST_NTFS_DRIVE = 'D'
+ctest --preset debug --output-on-failure --no-tests=error -V -R '^(ntfs_inventory_live|journal_replay_live|journal_live_ntfs|cache_restore_live)$'
+Remove-Item Env:FFSSW_TEST_NTFS_DRIVE
 ```
 
-The live check also verifies denial of an unknown protocol operation, a
-nonblocking journal read and rejection of a wrong journal ID. To exercise the
-production direct adapter in a separately authorized shell, run
-`ntfs_inventory.exe --live-direct` with the same explicit environment variable.
-No test executable is run elevated by this repository.
+Stop the helper with Ctrl+C when you're done. It also stops after two hours
+of inactivity. The project never elevates a test executable or installs a service.
 
-`journal_replay` and `journal_live` are deterministic injected tests. They cover
-duplicate batches, split renames, links, reference reuse, scan-time changes,
-parent moves, journal gaps, immutable publication, cancellation and shutdown
-races. The 20k-entry fixture checks parent-local updates and no-op snapshot reuse.
-`journal_replay_live` and `journal_live_ntfs` inject the same read-only pipe
-adapter, create only new children of `D:/libwinsearch-fixture`, and compare
-fixture paths and identities after changes. The publication test reports
-change-to-visible latency in milliseconds (rename plus synchronous refresh;
-there is no polling delay) and verifies rebuild parity. Coverage issues for
-protected volume metadata remain separate from fixture parity and freshness.
+## Read the results
+
+`ntfs_inventory_live` compares paths and full object identities for seven
+paths, including two hard links, Unicode names and nested directories. It also
+checks a nonblocking journal read and rejection of an unknown operation and
+a mismatched journal ID.
+
+`journal_replay_live` and `journal_live_ntfs` compare paths and identities after
+changes. The publication test times a rename plus a synchronous refresh in
+milliseconds, without polling, and compares the result with a rebuild.
+`cache_restore_live` checks that restoring a checkpoint catches up with changes.
+
+A test can find every fixture entry and still report gaps elsewhere on the
+volume. Check the skipped count separately from journal freshness. To exercise
+the production adapter directly, use a shell with volume access, set the same
+drive variable and run `ntfs_inventory.exe --live-direct`.
+
+## What the helper allows
+
+The standalone helper links the C runtime statically and uses only Windows
+system DLLs. It checks the GUID against D:, opens the volume once for reading,
+checks that it uses NTFS and holds that handle for the session. Only tests use
+the pipe adapter. The library accesses the volume directly.
+
+The owner retains full pipe rights. The optional runner can read and write
+pipe data and attributes and synchronize (mask `0x12019B`). It can't change
+the ACL or create a pipe instance. The pipe requires the first instance,
+rejects remote clients and uses a medium integrity label. Clients request
+identification only, so the helper can't impersonate them.
+
+Each versioned request occupies 32 bytes. Clients can request NTFS volume
+information, journal state, MFT enumeration, nonblocking journal reads with
+a checked cursor and journal ID, or shutdown. The helper constructs the
+filesystem control requests itself. Clients can't supply paths, control codes,
+sizes, writes or commands. The helper never changes journal settings.
+Responses are limited to 64 KiB. Reads, writes and acknowledgements each
+have a five-second deadline.
