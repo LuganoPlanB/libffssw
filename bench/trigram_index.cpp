@@ -1,4 +1,5 @@
-#include "trigram.h"
+#include "trigram_index.h"
+#include "windows/name_policy.h"
 #include <algorithm>
 #include <iterator>
 

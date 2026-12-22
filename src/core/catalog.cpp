@@ -64,30 +64,6 @@ std::u16string_view Snapshot::name(EntryId id) const {
         static_cast<std::size_t>(entry.name_offset), entry.name_length);
 }
 
-std::expected<PathCopy, CatalogError> Snapshot::copy_path(
-    EntryId id, std::span<std::uint16_t> buffer) const {
-    if (id >= entries_.size()) return std::unexpected(CatalogError::invalid_id);
-    std::size_t units = 1;
-    for (auto current = id; current != root_id; current = entries_[current].parent) {
-        const auto& entry = entries_[current];
-        const std::size_t separator = entry.parent != root_id ? 1 : 0;
-        if (separator > std::numeric_limits<std::size_t>::max() - units ||
-            entry.name_length > std::numeric_limits<std::size_t>::max() - units - separator)
-            return std::unexpected(CatalogError::too_large);
-        units += entry.name_length + separator;
-    }
-    if (buffer.size() < units) return PathCopy{units, false};
-    auto position = units - 1;
-    buffer[position] = 0;
-    for (auto current = id; current != root_id; current = entries_[current].parent) {
-        const auto text = name(current);
-        position -= text.size();
-        std::copy(text.begin(), text.end(), buffer.data() + position);
-        if (entries_[current].parent != root_id) buffer[--position] = u'\\';
-    }
-    return PathCopy{units, true};
-}
-
 CatalogBuilder::CatalogBuilder() : entries_{root_entry} {}
 
 std::expected<EntryId, CatalogError> CatalogBuilder::add(

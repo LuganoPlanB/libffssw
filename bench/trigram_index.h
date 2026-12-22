@@ -1,7 +1,7 @@
-#ifndef FFSSW_CORE_TRIGRAM_H
-#define FFSSW_CORE_TRIGRAM_H
+#ifndef FFSSW_BENCH_TRIGRAM_INDEX_H
+#define FFSSW_BENCH_TRIGRAM_INDEX_H
 
-#include "match.h"
+#include "core/match.h"
 #include <memory>
 
 namespace ffssw::experimental {

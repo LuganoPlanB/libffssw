@@ -1,4 +1,5 @@
 #include "support/ntfs_pipe_io.h"
+#include "windows/name_policy.h"
 #include "windows/ntfs/inventory.h"
 #include <filesystem>
 #include <fstream>
@@ -23,10 +24,10 @@ static std::map<std::u16string, ObjectKey> paths(
         while (parent != root_id && parent != subtree)
             parent = snapshot.entries()[parent].parent;
         if (parent != subtree) continue;
-        auto size = snapshot.copy_path(id, {});
+        auto size = copy_windows_path(snapshot, id, {});
         CHECK(size);
         std::vector<uint16_t> buffer(size->required);
-        CHECK(snapshot.copy_path(id, buffer));
+        CHECK(copy_windows_path(snapshot, id, buffer));
         std::u16string path(buffer.begin(), buffer.end() - 1);
         if (expected_kinds) {
             const auto kind = expected_kinds->find(path);

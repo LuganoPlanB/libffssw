@@ -1,4 +1,5 @@
 #include "journal.h"
+#include "windows/name_policy.h"
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -66,11 +67,11 @@ parents(std::shared_ptr<const Snapshot> owner,
         }
         auto path = root;
         if (parent) {
-            auto size = old.copy_path(parent, {});
+            auto size = copy_windows_path(old, parent, {});
             if (!size)
                 return std::unexpected(Error{Code::malformed});
             std::vector<uint16_t> units(size->required);
-            if (!old.copy_path(parent, units))
+            if (!copy_windows_path(old, parent, units))
                 return std::unexpected(Error{Code::malformed});
             for (size_t i = 0; i + 1 < units.size(); ++i)
                 path += static_cast<wchar_t>(units[i]);

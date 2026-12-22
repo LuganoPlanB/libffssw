@@ -1,4 +1,5 @@
 #include "core/catalog.h"
+#include "windows/name_policy.h"
 
 #include <iostream>
 #include <limits>
@@ -9,10 +10,10 @@ using namespace ffssw;
     std::cerr << "line " << __LINE__ << ": " #condition "\n"; return 1; } } while (false)
 
 static std::expected<std::u16string, CatalogError> path(const Snapshot& snapshot, EntryId id) {
-    auto measured = snapshot.copy_path(id, {});
+    auto measured = copy_windows_path(snapshot, id, {});
     if (!measured) return std::unexpected(measured.error());
     std::vector<std::uint16_t> buffer(measured->required);
-    auto copied = snapshot.copy_path(id, buffer);
+    auto copied = copy_windows_path(snapshot, id, buffer);
     if (!copied) return std::unexpected(copied.error());
     return std::u16string(buffer.begin(), buffer.end() - 1);
 }

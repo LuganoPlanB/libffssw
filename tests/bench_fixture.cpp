@@ -1,4 +1,5 @@
 #include "corpus.h"
+#include "windows/name_policy.h"
 
 #include <algorithm>
 #include <charconv>
@@ -23,7 +24,7 @@ void verify_truth(const bench::Corpus& fixture, std::size_t count, bool edited) 
           entries[17].identity != entries[19].identity, "hard-link identity");
     check((snapshot.name(17) == snapshot.name(18)) == !edited &&
           snapshot.name(18) == snapshot.name(19), "duplicate basenames");
-    const auto path = snapshot.copy_path(19, {});
+    const auto path = copy_windows_path(snapshot, 19, {});
     check(path && path->required > 260, "extended-length path");
 
     check(fixture.queries.size() == 7, "query class count");

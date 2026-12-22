@@ -1,4 +1,5 @@
 #include "publication.h"
+#include <atomic>
 namespace ffssw::ntfs {
 namespace {
 class Writer final : public ffssw_updates {
