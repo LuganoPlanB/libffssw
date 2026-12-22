@@ -93,7 +93,7 @@ WINSEARCH_API winsearch_status winsearch_shutdown(winsearch_index *);
  * a private existing directory owned by the current process user, with only
  * that user in its DACL. All ancestors and the file must be non-reparse local
  * paths. Paths have explicit UTF-16 lengths, excluding NUL; embedded NUL fails.
- * Restore validates a bounded (512 MiB input plus conservative working storage)
+ * Restore validates within a combined 512 MiB input and conservative working-storage budget
  * checkpoint, live volume/journal and catches up before publishing FRESH.
  * Missing/corrupt/incompatible/stale checkpoints cause a fresh inventory; rebuilt
  * reports this fallback. Unsafe permissions fail with ACCESS_DENIED. No implicit

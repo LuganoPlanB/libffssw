@@ -2,8 +2,8 @@
 
 Copyright (C) 2026-2027 Denis Roio, Plan-B foundation
 
-Licensed under GPL-3.0-or-later. Distribution packaging and the full license
-manifest are planned separately.
+Licensed under GPL-3.0-or-later; see LICENSE and NOTICE. Local installation and
+release-candidate validation are described in [docs/release.md](docs/release.md).
 
 A Windows x64 C++23 DLL with a C interface for literal filename searches.
 Requires Visual Studio 2022 with the C++ toolchain and CMake 3.25 or newer.
@@ -89,8 +89,8 @@ Do not share checkpoints: volume names can exceed ordinary directory visibility.
 
 The schema is fixed-width little-endian, with version, lengths, canonical name
 offsets, volume/journal IDs, cursor and a corruption checksum. Restore checks
-structure, component names, duplicate paths and a 512 MiB input plus conservative
-working-storage budget before replay. The checksum is not authentication.
+structure, component names, duplicate paths and a combined 512 MiB budget for
+input and conservative working storage before replay. The checksum is not authentication.
 Temporary siblings receive private permissions; a flushed, closed file replaces
 the old checkpoint atomically. Failed writes leave the previous checkpoint intact. Oversized saves return
 `INVALID_ARGUMENT` before replacement.

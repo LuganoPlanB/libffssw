@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.25)
+project(winsearch_consumers LANGUAGES C CXX)
+find_package(libwinsearch 0.1 CONFIG REQUIRED)
+add_executable(consumer_c version.c)
+target_link_libraries(consumer_c PRIVATE libwinsearch::winsearch)
+add_executable(consumer_cpp search.cpp)
+target_compile_features(consumer_cpp PRIVATE cxx_std_23)
+target_link_libraries(consumer_cpp PRIVATE libwinsearch::winsearch)

@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 project(libwinsearch VERSION 0.1.0 LANGUAGES C CXX)
+include(GNUInstallDirs)
 
 if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "libwinsearch requires Windows x64 and MSVC")
@@ -22,7 +23,11 @@ target_link_libraries(winsearch PRIVATE winsearch_ntfs)
 target_compile_features(winsearch PRIVATE cxx_std_23)
 set_target_properties(winsearch PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_definitions(winsearch PRIVATE WINSEARCH_BUILDING_DLL)
-target_include_directories(winsearch PUBLIC include)
+target_include_directories(winsearch PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+# Do not embed an absolute build-machine PDB path in the distributed DLL.
+target_link_options(winsearch PRIVATE /PDBALTPATH:winsearch.pdb)
 
 add_executable(winsearch_find examples/find.c)
 target_link_libraries(winsearch_find PRIVATE winsearch)
@@ -169,4 +174,73 @@ if(BUILD_TESTING)
     add_executable(abi_smoke tests/abi_smoke.c tests/abi_smoke_cpp.cpp)
     target_link_libraries(abi_smoke PRIVATE winsearch)
     add_test(NAME abi_smoke COMMAND abi_smoke)
+endif()
+
+include(CMakePackageConfigHelpers)
+install(TARGETS winsearch EXPORT libwinsearchTargets
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(FILES include/libwinsearch.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(EXPORT libwinsearchTargets NAMESPACE libwinsearch::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/libwinsearch)
+configure_package_config_file(cmake/libwinsearchConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/libwinsearchConfig.cmake
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/libwinsearch)
+write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/libwinsearchConfigVersion.cmake
+    VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libwinsearchConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/libwinsearchConfigVersion.cmake
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/libwinsearch)
+install(FILES examples/package/CMakeLists.txt examples/package/version.c examples/package/search.cpp
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/libwinsearch/examples)
+install(FILES docs/abi-exports.txt DESTINATION ${CMAKE_INSTALL_DATADIR}/libwinsearch)
+set(WINSEARCH_PACKAGE_TEST_ROOT "$ENV{TEMP}" CACHE PATH "Parent for fresh private package test directories")
+if(BUILD_TESTING)
+    add_test(NAME package_consumer COMMAND ${CMAKE_COMMAND}
+        -DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR} -DCONFIG=$<CONFIG>
+        -DGENERATOR_INSTANCE=${CMAKE_GENERATOR_INSTANCE}
+        -DGENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}
+        -DTEST_ROOT=${WINSEARCH_PACKAGE_TEST_ROOT}
+        -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/package_consumer.cmake)
+    set_tests_properties(package_consumer PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+endif()
+
+install(FILES LICENSE NOTICE README.md DESTINATION ${CMAKE_INSTALL_DATADIR}/libwinsearch)
+install(FILES docs/release.md docs/performance.md docs/ntfs-tests.md
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/libwinsearch/docs)
+install(FILES
+    docs/measurements/baseline-1.csv
+    docs/measurements/baseline-1.txt
+    docs/measurements/baseline-2.csv
+    docs/measurements/baseline-2.txt
+    docs/measurements/machine.json
+    docs/measurements/parallel-100k.csv
+    docs/measurements/parallel-1m.csv
+    docs/measurements/parallel-prototype.zip
+    docs/measurements/parallel-summary.csv
+    docs/measurements/simd-100k.csv
+    docs/measurements/simd-1m.csv
+    docs/measurements/simd-prototype.zip
+    docs/measurements/simd-summary.csv
+    docs/measurements/summarize_parallel.py
+    docs/measurements/summarize_simd.py
+    docs/measurements/summarize_trigram.py
+    docs/measurements/summarize_typing.py
+    docs/measurements/trigram-100k.csv
+    docs/measurements/trigram-1m.csv
+    docs/measurements/trigram-costs.csv
+    docs/measurements/trigram-summary.csv
+    docs/measurements/typing-100k.csv
+    docs/measurements/typing-1m.csv
+    docs/measurements/typing-prototype.zip
+    docs/measurements/typing-summary.csv
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/libwinsearch/docs/measurements)
+if(BUILD_TESTING)
+    add_test(NAME package_manifest COMMAND ${CMAKE_COMMAND}
+        -DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR} -DCONFIG=$<CONFIG>
+        -DTEST_ROOT=${WINSEARCH_PACKAGE_TEST_ROOT}
+        -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/package_manifest.cmake)
+    set_tests_properties(package_manifest PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
 endif()

@@ -1,0 +1,22 @@
+Copyright (C) 2026-2027 Denis Roio, Plan-B foundation
+
+libwinsearch is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See LICENSE for the GNU General Public License.
+
+Third-party/runtime notices:
+No third-party source code or libraries are bundled in the installed package.
+The implementation uses the Windows SDK APIs and the MSVC C/C++ runtime.
+Release clients need the Microsoft Visual C++ v14 x64 runtime and Windows UCRT
+(on the tested Windows 11 system). These runtimes are supplied separately by
+Microsoft; no Microsoft redistributable installer is bundled. Debug builds need
+Visual Studio debug runtimes and are development artifacts, not the release RC.
+The test-only privileged broker is excluded from installation.
+
+LICENSE is the unmodified GNU GPL version 3 text. The project's grant above
+permits GPL-3.0-or-later. License text provenance: the local MSYS2 ccache
+GPL-3.0.txt copy of the Free Software Foundation license (29 June 2007).
