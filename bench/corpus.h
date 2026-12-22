@@ -3,7 +3,7 @@
 #include "core/match.h"
 #include <string_view>
 
-namespace winsearch::bench {
+namespace ffssw::bench {
 inline constexpr std::uint64_t frozen_seed = 42;
 struct Workload {
     std::string_view category;

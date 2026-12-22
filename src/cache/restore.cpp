@@ -1,9 +1,9 @@
 #include "restore.h"
 #include <chrono>
-namespace winsearch::cache {
+namespace ffssw::cache {
 std::expected<Restore, ntfs::Error>
 restore(wchar_t drive, std::span<const std::byte> bytes, ntfs::Io &io,
-        ntfs::DirectoryIo &dirs, winsearch_scan_cancel cancel, void *context) {
+        ntfs::DirectoryIo &dirs, ffssw_scan_cancel cancel, void *context) {
     using Clock = std::chrono::steady_clock;
     auto start = Clock::now();
     if (cancel && cancel(context))
@@ -47,4 +47,4 @@ restore(wchar_t drive, std::span<const std::byte> bytes, ntfs::Io &io,
         std::chrono::duration<double, std::milli>(validated - start).count(),
         std::chrono::duration<double, std::milli>(end - validated).count()};
 }
-} // namespace winsearch::cache
+} // namespace ffssw::cache

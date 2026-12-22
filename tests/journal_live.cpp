@@ -4,31 +4,31 @@
 #include <future>
 #include <latch>
 #include <thread>
-static winsearch_generation generation(winsearch_index *index) {
-    winsearch_generation result{};
-    CHECK(winsearch_get_generation(index, &result) == WINSEARCH_OK);
+static ffssw_generation generation(ffssw_index *index) {
+    ffssw_generation result{};
+    CHECK(ffssw_get_generation(index, &result) == FFSSW_OK);
     return result;
 }
-static winsearch_query *query(winsearch_index *index) {
-    winsearch_query *result{};
-    CHECK(winsearch_query_create(index, nullptr, 0, WINSEARCH_MATCH_EXACT,
-                                 &result) == WINSEARCH_OK);
+static ffssw_query *query(ffssw_index *index) {
+    ffssw_query *result{};
+    CHECK(ffssw_query_create(index, nullptr, 0, FFSSW_MATCH_EXACT,
+                                 &result) == FFSSW_OK);
     return result;
 }
-static std::set<std::u16string> paths(winsearch_query *query) {
+static std::set<std::u16string> paths(ffssw_query *query) {
     std::set<std::u16string> result;
-    winsearch_entry_id ids[16];
+    ffssw_entry_id ids[16];
     size_t count{};
     do {
-        CHECK(winsearch_query_next(query, ids, 16, &count) == WINSEARCH_OK);
+        CHECK(ffssw_query_next(query, ids, 16, &count) == FFSSW_OK);
         for (size_t i = 0; i < count; ++i) {
             size_t required{};
-            CHECK(winsearch_path_copy(query, ids[i], nullptr, 0, &required) ==
-                  WINSEARCH_BUFFER_TOO_SMALL);
+            CHECK(ffssw_path_copy(query, ids[i], nullptr, 0, &required) ==
+                  FFSSW_BUFFER_TOO_SMALL);
             std::vector<uint16_t> buffer(required);
-            CHECK(winsearch_path_copy(query, ids[i], buffer.data(),
+            CHECK(ffssw_path_copy(query, ids[i], buffer.data(),
                                       buffer.size(),
-                                      &required) == WINSEARCH_OK);
+                                      &required) == FFSSW_OK);
             result.emplace(buffer.begin(), buffer.end() - 1);
         }
     } while (count);
@@ -53,32 +53,32 @@ static void synthetic() {
         proceed.wait();
     };
     auto refresh = std::async(std::launch::async, [&] {
-        return winsearch_refresh(index.get(), nullptr, nullptr);
+        return ffssw_refresh(index.get(), nullptr, nullptr);
     });
     entered.wait();
-    CHECK(generation(index.get()).state == WINSEARCH_GENERATION_STALE);
+    CHECK(generation(index.get()).state == FFSSW_GENERATION_STALE);
     auto *during = query(index.get());
     CHECK(paths(during).contains(u"old"));
-    winsearch_query_release(during);
+    ffssw_query_release(during);
     proceed.count_down();
-    CHECK(refresh.get() == WINSEARCH_OK);
+    CHECK(refresh.get() == FFSSW_OK);
     CHECK(paths(old).contains(u"old"));
     auto *fresh = query(index.get());
     CHECK(paths(fresh).contains(u"new"));
-    winsearch_query_release(fresh);
+    ffssw_query_release(fresh);
     auto saved = generation(index.get());
-    CHECK(saved.state == WINSEARCH_GENERATION_FRESH);
-    CHECK(winsearch_refresh(
+    CHECK(saved.state == FFSSW_GENERATION_FRESH);
+    CHECK(ffssw_refresh(
               index.get(), [](void *) { return 1; }, nullptr) ==
-          WINSEARCH_CANCELLED);
+          FFSSW_CANCELLED);
     CHECK(generation(index.get()).cursor.next_usn == saved.cursor.next_usn);
     ++fixture->journal;
-    CHECK(winsearch_refresh(index.get(), nullptr, nullptr) ==
-          WINSEARCH_REBUILD_REQUIRED);
+    CHECK(ffssw_refresh(index.get(), nullptr, nullptr) ==
+          FFSSW_REBUILD_REQUIRED);
     CHECK(generation(index.get()).state ==
-          WINSEARCH_GENERATION_REBUILD_REQUIRED);
+          FFSSW_GENERATION_REBUILD_REQUIRED);
     CHECK(generation(index.get()).cursor.journal_id == saved.cursor.journal_id);
-    CHECK(winsearch_rebuild(index.get(), nullptr, nullptr) == WINSEARCH_OK);
+    CHECK(ffssw_rebuild(index.get(), nullptr, nullptr) == FFSSW_OK);
     CHECK(generation(index.get()).cursor.journal_id == fixture->journal);
     fixture->event(20, 5, u"new", USN_REASON_CLOSE);
     std::latch cancel_entered(1), cancel_proceed(1);
@@ -88,7 +88,7 @@ static void synthetic() {
         cancel_proceed.wait();
     };
     auto canceled_refresh = std::async(std::launch::async, [&] {
-        return winsearch_refresh(
+        return ffssw_refresh(
             index.get(),
             [](void *value) {
                 return static_cast<std::atomic<bool> *>(value)->load() ? 1 : 0;
@@ -100,10 +100,10 @@ static void synthetic() {
     auto *cancel_reader = query(index.get());
     cancel_requested.store(true);
     cancel_proceed.count_down();
-    CHECK(canceled_refresh.get() == WINSEARCH_CANCELLED);
+    CHECK(canceled_refresh.get() == FFSSW_CANCELLED);
     CHECK(generation(index.get()).generation == before_cancel.generation);
     CHECK(paths(cancel_reader).contains(u"new"));
-    winsearch_query_release(cancel_reader);
+    ffssw_query_release(cancel_reader);
     // Shutdown wins against a writer paused in directory I/O; queries remain
     // pinned.
     fixture->event(20, 5, u"new", USN_REASON_CLOSE);
@@ -113,35 +113,35 @@ static void synthetic() {
         unblock.wait();
     };
     auto in_flight = std::async(std::launch::async, [&] {
-        return winsearch_refresh(index.get(), nullptr, nullptr);
+        return ffssw_refresh(index.get(), nullptr, nullptr);
     });
     blocked.wait();
     auto shutdown = std::async(std::launch::async,
-                               [&] { return winsearch_shutdown(index.get()); });
+                               [&] { return ffssw_shutdown(index.get()); });
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (generation(index.get()).state != WINSEARCH_GENERATION_SHUTDOWN &&
+    while (generation(index.get()).state != FFSSW_GENERATION_SHUTDOWN &&
            std::chrono::steady_clock::now() < deadline)
         std::this_thread::yield();
     auto stopped =
-        generation(index.get()).state == WINSEARCH_GENERATION_SHUTDOWN;
+        generation(index.get()).state == FFSSW_GENERATION_SHUTDOWN;
     // A canceled concurrent refresh is serialized behind the active writer.
     auto canceled = std::async(std::launch::async, [&] {
-        return winsearch_refresh(
+        return ffssw_refresh(
             index.get(), [](void *) { return 1; }, nullptr);
     });
     unblock.count_down();
     auto status = in_flight.get();
-    CHECK(status == WINSEARCH_SHUTDOWN && stopped);
-    CHECK(shutdown.get() == WINSEARCH_OK);
-    CHECK(canceled.get() == WINSEARCH_SHUTDOWN);
-    CHECK(generation(index.get()).state == WINSEARCH_GENERATION_SHUTDOWN);
-    CHECK(winsearch_refresh(index.get(), nullptr, nullptr) ==
-          WINSEARCH_SHUTDOWN);
+    CHECK(status == FFSSW_SHUTDOWN && stopped);
+    CHECK(shutdown.get() == FFSSW_OK);
+    CHECK(canceled.get() == FFSSW_SHUTDOWN);
+    CHECK(generation(index.get()).state == FFSSW_GENERATION_SHUTDOWN);
+    CHECK(ffssw_refresh(index.get(), nullptr, nullptr) ==
+          FFSSW_SHUTDOWN);
     auto *survivor = query(index.get());
     index.reset();
     CHECK(paths(survivor).contains(u"new"));
-    winsearch_query_release(survivor);
-    winsearch_query_release(old);
+    ffssw_query_release(survivor);
+    ffssw_query_release(old);
 }
 static void partial_parents() {
     auto fixture = std::make_shared<Fixture>();
@@ -159,9 +159,9 @@ static void partial_parents() {
     CHECK(view && view->skipped == 1);
     auto index = make_live_index(L'D', *view, fixture, fixture);
     using Query =
-        std::unique_ptr<winsearch_query, decltype(&winsearch_query_release)>;
+        std::unique_ptr<ffssw_query, decltype(&ffssw_query_release)>;
     auto pin = [&] {
-        return Query(query(index.get()), winsearch_query_release);
+        return Query(query(index.get()), ffssw_query_release);
     };
     auto old = pin();
     auto saved = generation(index.get());
@@ -177,7 +177,7 @@ static void partial_parents() {
     const std::set<std::u16string> old_paths{u"A", u"B", u"A\\old"};
     auto check_preserved = [&] {
         auto current = generation(index.get());
-        CHECK(current.state == WINSEARCH_GENERATION_STALE);
+        CHECK(current.state == FFSSW_GENERATION_STALE);
         CHECK(current.cursor.next_usn == saved.cursor.next_usn);
         CHECK(current.generation == saved.generation);
         CHECK(current.skipped == saved.skipped);
@@ -185,20 +185,20 @@ static void partial_parents() {
     };
 
     unrelated.failed = true;
-    CHECK(winsearch_refresh(index.get(), nullptr, nullptr) == WINSEARCH_IO_ERROR);
+    CHECK(ffssw_refresh(index.get(), nullptr, nullptr) == FFSSW_IO_ERROR);
     CHECK(fixture->enums == 0);
     check_preserved();
     unrelated.failed = false;
 
     fixture->fail_enum = true;
-    CHECK(winsearch_refresh(index.get(), nullptr, nullptr) == WINSEARCH_IO_ERROR);
+    CHECK(ffssw_refresh(index.get(), nullptr, nullptr) == FFSSW_IO_ERROR);
     CHECK(fixture->enums == 1);
     check_preserved();
     fixture->fail_enum = false;
 
-    CHECK(winsearch_refresh(index.get(), nullptr, nullptr) == WINSEARCH_PARTIAL);
+    CHECK(ffssw_refresh(index.get(), nullptr, nullptr) == FFSSW_PARTIAL);
     auto fresh = generation(index.get());
-    CHECK(fresh.state == WINSEARCH_GENERATION_FRESH && fresh.skipped == 1);
+    CHECK(fresh.state == FFSSW_GENERATION_FRESH && fresh.skipped == 1);
     CHECK(fresh.cursor.next_usn == 200 &&
           fresh.generation == saved.generation + 1);
     const std::set<std::u16string> fresh_paths{
@@ -208,7 +208,7 @@ static void partial_parents() {
 }
 static int live() {
     wchar_t designated[8]{};
-    if (GetEnvironmentVariableW(L"WINSEARCH_TEST_NTFS_DRIVE", designated, 8) !=
+    if (GetEnvironmentVariableW(L"FFSSW_TEST_NTFS_DRIVE", designated, 8) !=
             1 ||
         designated[0] != L'D')
         return 77;
@@ -236,8 +236,8 @@ static int live() {
     auto *old = query(index.get());
     auto start = std::chrono::steady_clock::now();
     fs::rename(root / "old", root / "new");
-    auto status = winsearch_refresh(index.get(), nullptr, nullptr);
-    CHECK(status == WINSEARCH_OK || status == WINSEARCH_PARTIAL);
+    auto status = ffssw_refresh(index.get(), nullptr, nullptr);
+    CHECK(status == FFSSW_OK || status == FFSSW_PARTIAL);
     auto latency = std::chrono::duration<double, std::milli>(
                        std::chrono::steady_clock::now() - start)
                        .count();
@@ -250,18 +250,18 @@ static int live() {
           !old_paths.contains(relative + u"\\new"));
     CHECK(new_paths.contains(relative + u"\\new") &&
           !new_paths.contains(relative + u"\\old"));
-    CHECK(winsearch_rebuild(index.get(), nullptr, nullptr) == status);
+    CHECK(ffssw_rebuild(index.get(), nullptr, nullptr) == status);
     auto *rebuilt = query(index.get());
     CHECK(paths(rebuilt) == new_paths);
     auto gen = generation(index.get());
-    CHECK(gen.state == WINSEARCH_GENERATION_FRESH);
+    CHECK(gen.state == FFSSW_GENERATION_FRESH);
     std::cout << "LIVE change_to_visible_ms=" << latency
               << " skipped_volume=" << gen.skipped << " rebuild_parity=1\n";
-    CHECK(winsearch_shutdown(index.get()) == WINSEARCH_OK);
+    CHECK(ffssw_shutdown(index.get()) == FFSSW_OK);
     index.reset();
-    winsearch_query_release(old);
-    winsearch_query_release(fresh);
-    winsearch_query_release(rebuilt);
+    ffssw_query_release(old);
+    ffssw_query_release(fresh);
+    ffssw_query_release(rebuilt);
     return 0;
 }
 int main(int argc, char **) {

@@ -1,4 +1,4 @@
-#include "libwinsearch.h"
+#include "libffssw.h"
 #include "windows/folder.h"
 #include "core/handles.h"
 #define WIN32_LEAN_AND_MEAN
@@ -26,9 +26,9 @@ struct FixtureCleanup {
     fs::path path;
     ~FixtureCleanup() { std::error_code error; fs::remove_all(path, error); }
 };
-struct Fake final : winsearch::folder::Source {
+struct Fake final : ffssw::folder::Source {
     int calls{}; bool deny_root{}, cancel_now{};
-    winsearch::folder::Listing list(const std::wstring&, winsearch_scan_cancel, void*) override {
+    ffssw::folder::Listing list(const std::wstring&, ffssw_scan_cancel, void*) override {
         ++calls;
         if (deny_root || calls > 1) return {{}, true};
         // A reparse cycle must never cause another list call. Gone represents a
@@ -37,24 +37,24 @@ struct Fake final : winsearch::folder::Source {
             {u"cycle", {}, true, true}, {u"readable", {}, false, false}}, false};
     }
 };
-std::set<std::u16string> paths(winsearch_index* index) {
-    winsearch_query* query{};
-    check(winsearch_query_create(index, nullptr, 0, 0, &query) == WINSEARCH_OK);
+std::set<std::u16string> paths(ffssw_index* index) {
+    ffssw_query* query{};
+    check(ffssw_query_create(index, nullptr, 0, 0, &query) == FFSSW_OK);
     std::set<std::u16string> result;
     for (;;) {
         uint32_t ids[2]; size_t count{};
-        check(winsearch_query_next(query, ids, 2, &count) == WINSEARCH_OK);
+        check(ffssw_query_next(query, ids, 2, &count) == FFSSW_OK);
         if (!count) break;
         for (size_t i = 0; i < count; ++i) {
             size_t required{};
-            check(winsearch_path_copy(query, ids[i], nullptr, 0, &required) == WINSEARCH_BUFFER_TOO_SMALL);
+            check(ffssw_path_copy(query, ids[i], nullptr, 0, &required) == FFSSW_BUFFER_TOO_SMALL);
             std::vector<uint16_t> buffer(required);
-            check(winsearch_path_copy(query, ids[i], buffer.data(), buffer.size(), &required) == WINSEARCH_OK);
+            check(ffssw_path_copy(query, ids[i], buffer.data(), buffer.size(), &required) == FFSSW_OK);
             std::u16string path; for (size_t j=0; j+1<required; ++j) path.push_back(char16_t(buffer[j]));
             result.insert(std::move(path));
         }
     }
-    winsearch_query_release(query);
+    ffssw_query_release(query);
     return result;
 }
 int main() {
@@ -80,44 +80,44 @@ int main() {
         }
         auto plain = fixture.wstring();
         std::vector<uint16_t> input(plain.begin(), plain.end());
-        winsearch_index* index{}; uint64_t skipped{};
-        check(winsearch_open_folder(input.data(), input.size(), nullptr, nullptr, &index, &skipped) == WINSEARCH_OK);
+        ffssw_index* index{}; uint64_t skipped{};
+        check(ffssw_open_folder(input.data(), input.size(), nullptr, nullptr, &index, &skipped) == FFSSW_OK);
         check(skipped == 0 && paths(index) == expected);
-        winsearch::FileIdentity alpha{}, second{};
+        ffssw::FileIdentity alpha{}, second{};
         for (auto id : index->snapshot->ordered_ids()) {
             if (index->snapshot->name(id) == u"alpha") alpha = index->snapshot->entries()[id].identity;
             if (index->snapshot->name(id) == u"second") second = index->snapshot->entries()[id].identity;
         }
         check(alpha == second && alpha.low != 0);
-        winsearch_index_release(index);
+        ffssw_index_release(index);
         std::ofstream(fs::path(root + L"\\vanish")) << "fixture";
         DeleteDuringScan deletion{root + L"\\vanish"};
-        auto deletion_status = winsearch_open_folder(input.data(), input.size(), delete_during_scan,
+        auto deletion_status = ffssw_open_folder(input.data(), input.size(), delete_during_scan,
             &deletion, &index, &skipped);
-        check(deletion.removed && (deletion_status == WINSEARCH_OK || deletion_status == WINSEARCH_PARTIAL));
+        check(deletion.removed && (deletion_status == FFSSW_OK || deletion_status == FFSSW_PARTIAL));
         check(paths(index) == expected && skipped <= 1);
-        winsearch_index_release(index);
+        ffssw_index_release(index);
         check(CreateDirectoryW((root + L"\\empty").c_str(), nullptr));
         auto empty_path = plain + L"\\empty";
         std::vector<uint16_t> empty_input(empty_path.begin(), empty_path.end());
-        check(winsearch_open_folder(empty_input.data(), empty_input.size(), nullptr, nullptr, &index, &skipped) == WINSEARCH_OK);
+        check(ffssw_open_folder(empty_input.data(), empty_input.size(), nullptr, nullptr, &index, &skipped) == FFSSW_OK);
         check(paths(index).empty() && skipped == 0);
-        winsearch_index_release(index);
+        ffssw_index_release(index);
         int calls = 0;
-        check(winsearch_open_folder(input.data(), input.size(), cancel_once, &calls, &index, &skipped) == WINSEARCH_CANCELLED && !index);
-        check(winsearch_open_folder(input.data(), input.size(), cancel, nullptr, &index, &skipped) == WINSEARCH_CANCELLED && !index);
+        check(ffssw_open_folder(input.data(), input.size(), cancel_once, &calls, &index, &skipped) == FFSSW_CANCELLED && !index);
+        check(ffssw_open_folder(input.data(), input.size(), cancel, nullptr, &index, &skipped) == FFSSW_CANCELLED && !index);
         auto bad = input; bad[2] = 0;
-        check(winsearch_open_folder(bad.data(), bad.size(), nullptr, nullptr, &index, &skipped) == WINSEARCH_INVALID_ARGUMENT);
-        check(winsearch_open_folder(input.data(), SIZE_MAX, nullptr, nullptr, &index, &skipped) == WINSEARCH_INVALID_ARGUMENT);
+        check(ffssw_open_folder(bad.data(), bad.size(), nullptr, nullptr, &index, &skipped) == FFSSW_INVALID_ARGUMENT);
+        check(ffssw_open_folder(input.data(), SIZE_MAX, nullptr, nullptr, &index, &skipped) == FFSSW_INVALID_ARGUMENT);
         std::vector<uint16_t> missing = input; missing.push_back('x');
-        check(winsearch_open_folder(missing.data(), missing.size(), nullptr, nullptr, &index, &skipped) == WINSEARCH_IO_ERROR && !index);
-        Fake source; std::shared_ptr<const winsearch::Snapshot> snapshot;
-        check(winsearch::folder::walk(L"root", source, nullptr, nullptr, snapshot, skipped) == WINSEARCH_PARTIAL);
+        check(ffssw_open_folder(missing.data(), missing.size(), nullptr, nullptr, &index, &skipped) == FFSSW_IO_ERROR && !index);
+        Fake source; std::shared_ptr<const ffssw::Snapshot> snapshot;
+        check(ffssw::folder::walk(L"root", source, nullptr, nullptr, snapshot, skipped) == FFSSW_PARTIAL);
         check(source.calls == 3 && skipped == 3 && snapshot->searchable_entries().size() == 4);
         source.calls = 0; source.deny_root = true;
-        check(winsearch::folder::walk(L"root", source, nullptr, nullptr, snapshot, skipped) == WINSEARCH_IO_ERROR && !snapshot);
+        check(ffssw::folder::walk(L"root", source, nullptr, nullptr, snapshot, skipped) == FFSSW_IO_ERROR && !snapshot);
         source.calls = 0;
-        check(winsearch::folder::walk(L"root", source, cancel, nullptr, snapshot, skipped) == WINSEARCH_CANCELLED && source.calls == 0);
+        check(ffssw::folder::walk(L"root", source, cancel, nullptr, snapshot, skipped) == FFSSW_CANCELLED && source.calls == 0);
         return 0;
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

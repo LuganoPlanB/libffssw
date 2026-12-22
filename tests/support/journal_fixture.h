@@ -10,8 +10,8 @@
 #include <map>
 #include <set>
 #include <stdexcept>
-using namespace winsearch;
-using namespace winsearch::ntfs;
+using namespace ffssw;
+using namespace ffssw::ntfs;
 #define CHECK(x)                                                               \
     do {                                                                       \
         if (!(x))                                                              \

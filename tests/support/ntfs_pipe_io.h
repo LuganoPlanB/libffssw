@@ -4,7 +4,7 @@
 #include "windows/ntfs/volume.h"
 #include <array>
 #include <cstring>
-namespace winsearch::test_pipe {
+namespace ffssw::test_pipe {
 class PipeIo final : public ntfs::Io {
   public:
     std::expected<HANDLE, ntfs::Error> open(wchar_t drive) override {
@@ -106,4 +106,4 @@ class PipeIo final : public ntfs::Io {
         return transact(request, out);
     }
 };
-} // namespace winsearch::test_pipe
+} // namespace ffssw::test_pipe

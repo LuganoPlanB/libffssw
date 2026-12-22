@@ -1,10 +1,10 @@
-#ifndef WINSEARCH_CORE_MATCH_H
-#define WINSEARCH_CORE_MATCH_H
+#ifndef FFSSW_CORE_MATCH_H
+#define FFSSW_CORE_MATCH_H
 
 #include "catalog.h"
 #include <utility>
 
-namespace winsearch {
+namespace ffssw {
 enum class MatchMode { exact, ordinal_ignore_case };
 enum class MatchError { invalid_mode, term_too_long, comparison_failed };
 

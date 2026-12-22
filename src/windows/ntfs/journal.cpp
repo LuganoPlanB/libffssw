@@ -4,7 +4,7 @@
 #include <cstring>
 #include <map>
 #include <set>
-namespace winsearch::ntfs {
+namespace ffssw::ntfs {
 namespace {
 template <class T> auto bytes(T &v) {
     return std::as_writable_bytes(std::span{&v, 1});
@@ -154,7 +154,7 @@ parents(std::shared_ptr<const Snapshot> owner,
 } // namespace
 std::expected<ReplayState, Error>
 replay(wchar_t drive, const ReplayState &saved, Io &io,
-       DirectoryIo &directories, winsearch_scan_cancel cancel, void *context) {
+       DirectoryIo &directories, ffssw_scan_cancel cancel, void *context) {
     if (drive >= L'a' && drive <= L'z')
         drive -= L'a' - L'A';
     if (drive < L'A' || drive > L'Z' || !saved.view.snapshot)
@@ -258,4 +258,4 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
     }
     return std::unexpected(Error{Code::no_progress});
 }
-} // namespace winsearch::ntfs
+} // namespace ffssw::ntfs

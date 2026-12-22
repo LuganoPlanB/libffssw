@@ -1,6 +1,6 @@
 #include "records.h"
 #include <cstring>
-namespace winsearch::ntfs {
+namespace ffssw::ntfs {
 template <class T> static T read(std::span<const std::byte> b, size_t p) {
     T value;
     std::memcpy(&value, b.data() + p, sizeof(value));
@@ -39,4 +39,4 @@ std::expected<EnumerationPage, Error> parse_enumeration(std::span<const std::byt
     }
     return page;
 }
-} // namespace winsearch::ntfs
+} // namespace ffssw::ntfs

@@ -5,7 +5,7 @@
 #include <Windows.h>
 #include <limits>
 
-namespace winsearch {
+namespace ffssw {
 std::expected<LiteralMatcher, MatchError> LiteralMatcher::create(
     std::u16string term, MatchMode mode) {
     if (mode != MatchMode::exact && mode != MatchMode::ordinal_ignore_case)

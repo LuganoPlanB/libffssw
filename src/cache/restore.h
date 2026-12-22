@@ -1,7 +1,7 @@
 #pragma once
 #include "file.h"
 #include "windows/ntfs/journal.h"
-namespace winsearch::cache {
+namespace ffssw::cache {
 struct Restore {
     ntfs::VolumeSnapshot view;
     bool rebuilt{};
@@ -9,6 +9,6 @@ struct Restore {
 };
 std::expected<Restore, ntfs::Error> restore(wchar_t, std::span<const std::byte>,
                                             ntfs::Io &, ntfs::DirectoryIo &,
-                                            winsearch_scan_cancel = nullptr,
+                                            ffssw_scan_cancel = nullptr,
                                             void * = nullptr);
-} // namespace winsearch::cache
+} // namespace ffssw::cache

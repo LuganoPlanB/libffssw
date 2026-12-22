@@ -3,7 +3,7 @@
 #include <windows.h>
 #include <aclapi.h>
 #include <atomic>
-namespace winsearch::cache {
+namespace ffssw::cache {
 std::expected<void, Error> write(std::span<const std::byte> bytes, FileIo &io) {
     struct Guard {
         FileIo &io;
@@ -154,7 +154,7 @@ class Native final : public FileIo {
         for (int attempt = 0; attempt < 64; ++attempt) {
             temporary_ =
                 parent /
-                (L".winsearch-" + std::to_wstring(GetCurrentProcessId()) +
+                (L".ffssw-" + std::to_wstring(GetCurrentProcessId()) +
                  L"-" + std::to_wstring(GetTickCount64()) + L"-" +
                  std::to_wstring(sequence++) + L".tmp");
             file_ =
@@ -246,4 +246,4 @@ read(const std::filesystem::path &path, size_t limit) {
     Native io(path);
     return io.read_bytes(limit);
 }
-} // namespace winsearch::cache
+} // namespace ffssw::cache

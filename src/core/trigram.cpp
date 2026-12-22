@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <iterator>
 
-namespace winsearch::experimental {
+namespace ffssw::experimental {
 namespace {
 std::uint64_t gram_at(std::u16string_view text, std::size_t offset) {
     return (std::uint64_t{text[offset]} << 32) | (std::uint64_t{text[offset + 1]} << 16) |
@@ -100,4 +100,4 @@ TrigramIndex::scan(const std::shared_ptr<const Snapshot> &source, std::u16string
     }
     return result;
 }
-} // namespace winsearch::experimental
+} // namespace ffssw::experimental

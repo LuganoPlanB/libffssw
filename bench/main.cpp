@@ -1,6 +1,6 @@
 #include "corpus.h"
 #include "core/handles.h"
-#include "libwinsearch.h"
+#include "libffssw.h"
 #define NOMINMAX
 #include <Windows.h>
 #include <Psapi.h>
@@ -19,7 +19,7 @@
 
 namespace {
 using Clock = std::chrono::steady_clock;
-using namespace winsearch;
+using namespace ffssw;
 double elapsed(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
@@ -42,14 +42,14 @@ PROCESS_MEMORY_COUNTERS_EX memory() {
         sizeof(value)), "process memory");
     return value;
 }
-using Query = std::unique_ptr<winsearch_query, decltype(&winsearch_query_release)>;
-Query query(winsearch_index& index, const bench::Workload& workload) {
-    winsearch_query* raw{};
-    require(winsearch_query_create(&index,
+using Query = std::unique_ptr<ffssw_query, decltype(&ffssw_query_release)>;
+Query query(ffssw_index& index, const bench::Workload& workload) {
+    ffssw_query* raw{};
+    require(ffssw_query_create(&index,
         reinterpret_cast<const std::uint16_t*>(workload.term.data()), workload.term.size(),
-        workload.mode == MatchMode::exact ? WINSEARCH_MATCH_EXACT : WINSEARCH_MATCH_IGNORE_CASE,
-        &raw) == WINSEARCH_OK, "create query");
-    return Query(raw, winsearch_query_release);
+        workload.mode == MatchMode::exact ? FFSSW_MATCH_EXACT : FFSSW_MATCH_IGNORE_CASE,
+        &raw) == FFSSW_OK, "create query");
+    return Query(raw, ffssw_query_release);
 }
 std::uint64_t checksum(std::span<const EntryId> ids) {
     std::uint64_t hash = 14695981039346656037ULL;
@@ -58,19 +58,19 @@ std::uint64_t checksum(std::span<const EntryId> ids) {
     return hash;
 }
 struct Sample { double first{}, all{}, cpu{}; };
-Sample scan(winsearch_index& index, const bench::Workload& workload,
+Sample scan(ffssw_index& index, const bench::Workload& workload,
             std::vector<EntryId>& output) {
     // Output storage is sized before timing; next writes directly into it.
     std::size_t offset{}, written{};
     const auto cpu_start = cpu_ms();
     const auto start = Clock::now();
     auto cursor = query(index, workload);
-    require(winsearch_query_next(cursor.get(), output.data(), 50, &written) == WINSEARCH_OK, "first page");
+    require(ffssw_query_next(cursor.get(), output.data(), 50, &written) == FFSSW_OK, "first page");
     const double first = elapsed(start);
     offset += written;
     while (written) {
         require(offset + 50 <= output.size(), "output capacity");
-        require(winsearch_query_next(cursor.get(), output.data() + offset, 50, &written) == WINSEARCH_OK, "next page");
+        require(ffssw_query_next(cursor.get(), output.data() + offset, 50, &written) == FFSSW_OK, "next page");
         require(offset + written <= output.size(), "excess results");
         offset += written;
     }
@@ -79,25 +79,25 @@ Sample scan(winsearch_index& index, const bench::Workload& workload,
     output.resize(offset); // no allocation, outside timed region
     return {first, all, cpu};
 }
-double cancel_latency(winsearch_index& index, const bench::Workload& workload) {
+double cancel_latency(ffssw_index& index, const bench::Workload& workload) {
     auto cursor = query(index, workload);
     std::latch started(1);
-    winsearch_status status{};
+    ffssw_status status{};
     std::jthread reader([&] {
         std::array<EntryId, 50> ids{};
         std::size_t written{};
         started.count_down();
-        status = winsearch_query_next(cursor.get(), ids.data(), ids.size(), &written);
+        status = ffssw_query_next(cursor.get(), ids.data(), ids.size(), &written);
     });
     started.wait();
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
     const auto start = Clock::now();
-    winsearch_query_cancel(cursor.get());
+    ffssw_query_cancel(cursor.get());
     reader.join();
     const auto latency = elapsed(start);
-    require(status == WINSEARCH_OK || status == WINSEARCH_CANCELLED, "cancel status");
+    require(status == FFSSW_OK || status == FFSSW_CANCELLED, "cancel status");
     // -1 explicitly records readers that completed before cancellation.
-    return status == WINSEARCH_CANCELLED ? latency : -1.;
+    return status == FFSSW_CANCELLED ? latency : -1.;
 }
 double percentile(std::vector<double> values, std::size_t percent) {
     std::ranges::sort(values);
@@ -123,16 +123,16 @@ void ingestion(const std::filesystem::path& path) {
         require(stream.good(), "fixture file");
     }
     const auto root = std::filesystem::absolute(path).wstring();
-    winsearch_index* raw{};
+    ffssw_index* raw{};
     std::uint64_t skipped{};
     const auto cpu = cpu_ms();
     const auto start = Clock::now();
-    auto status = winsearch_open_folder(reinterpret_cast<const std::uint16_t*>(root.data()),
+    auto status = ffssw_open_folder(reinterpret_cast<const std::uint16_t*>(root.data()),
         root.size(), nullptr, nullptr, &raw, &skipped);
     const auto milliseconds = elapsed(start);
     const auto cpu_used = cpu_ms()-cpu;
-    std::unique_ptr<winsearch_index, decltype(&winsearch_index_release)> index(raw, winsearch_index_release);
-    require(status == WINSEARCH_OK && skipped == 0 && raw &&
+    std::unique_ptr<ffssw_index, decltype(&ffssw_index_release)> index(raw, ffssw_index_release);
+    require(status == FFSSW_OK && skipped == 0 && raw &&
         raw->snapshot->searchable_entries().size() == 1000, "fixture inventory");
     for (EntryId id = 1; id <= 1000; ++id) {
         auto name = bench::corpus_name(id, 1000, 42);
@@ -167,7 +167,7 @@ int main(int argc, char** argv) try {
     const auto build_cpu_ms = cpu_ms() - build_cpu;
     auto queries = std::move(corpus.queries);
     const auto corpus_hash = corpus.checksum;
-    winsearch_index index{std::make_shared<const Snapshot>(std::move(corpus.snapshot))};
+    ffssw_index index{std::make_shared<const Snapshot>(std::move(corpus.snapshot))};
     std::size_t logical_bytes = index.snapshot->entries().size()*sizeof(Entry) + count*sizeof(EntryId);
     for (auto id : index.snapshot->ordered_ids()) logical_bytes += index.snapshot->name(id).size()*2;
     auto build_memory = memory();

@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <limits>
 
-namespace winsearch::reference {
+namespace ffssw::reference {
 std::expected<std::vector<EntryId>, MatchError> scan(
     std::span<const Name> names, std::wstring_view term, MatchMode mode) {
     if (mode != MatchMode::exact && mode != MatchMode::ordinal_ignore_case)

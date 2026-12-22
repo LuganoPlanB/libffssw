@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <wchar.h>
-#include "libwinsearch.h"
+#include "libffssw.h"
 
 /* Console output stays UTF-16. Redirected streams contain UTF-8 without a BOM.
  * Treat conversion failures, closed pipes and short writes as hard errors. */
@@ -48,44 +48,44 @@ static int diagnostic(const wchar_t *message) {
     return write_text(STD_ERROR_HANDLE, message, wcslen(message));
 }
 int wmain(int argc, wchar_t **argv) {
-    winsearch_index *index = NULL;
-    winsearch_query *query = NULL;
+    ffssw_index *index = NULL;
+    ffssw_query *query = NULL;
     uint16_t *path = NULL;
     uint64_t skipped = 0;
-    winsearch_status status;
+    ffssw_status status;
     int result = 1, incomplete = 0;
     if (argc != 3) {
-        return diagnostic(L"Usage: winsearch_find \"C:\\absolute\\folder\" \"literal\"\n") ? 2 : 1;
+        return diagnostic(L"Usage: ffssw_find \"C:\\absolute\\folder\" \"literal\"\n") ? 2 : 1;
     }
-    status = winsearch_open_folder((const uint16_t *)argv[1], wcslen(argv[1]), NULL, NULL, &index, &skipped);
-    if (status != WINSEARCH_OK && status != WINSEARCH_PARTIAL) {
+    status = ffssw_open_folder((const uint16_t *)argv[1], wcslen(argv[1]), NULL, NULL, &index, &skipped);
+    if (status != FFSSW_OK && status != FFSSW_PARTIAL) {
         diagnostic(L"Cannot scan root: use a readable absolute local drive directory (no reparse root).\n");
         goto cleanup;
     }
-    incomplete = status == WINSEARCH_PARTIAL;
+    incomplete = status == FFSSW_PARTIAL;
     if (incomplete) {
         wchar_t message[128];
         int count = swprintf(message, 128, L"Incomplete scan: skipped %llu subtree(s), entry(s), or listing(s).\n", (unsigned long long)skipped);
         if (count < 0 || !write_text(STD_ERROR_HANDLE, message, (size_t)count)) goto cleanup;
     }
-    status = winsearch_query_create(index, (const uint16_t *)argv[2], wcslen(argv[2]), WINSEARCH_MATCH_EXACT, &query);
-    if (status != WINSEARCH_OK) { diagnostic(L"Cannot create query.\n"); goto cleanup; }
+    status = ffssw_query_create(index, (const uint16_t *)argv[2], wcslen(argv[2]), FFSSW_MATCH_EXACT, &query);
+    if (status != FFSSW_OK) { diagnostic(L"Cannot create query.\n"); goto cleanup; }
     for (;;) {
-        winsearch_entry_id ids[2];
+        ffssw_entry_id ids[2];
         size_t count = 0, i;
-        if (winsearch_query_next(query, ids, 2, &count) != WINSEARCH_OK) {
+        if (ffssw_query_next(query, ids, 2, &count) != FFSSW_OK) {
             diagnostic(L"Query failed.\n"); goto cleanup;
         }
         if (!count) break;
         for (i = 0; i < count; ++i) {
             size_t required = 0;
-            if (winsearch_path_copy(query, ids[i], NULL, 0, &required) != WINSEARCH_BUFFER_TOO_SMALL ||
+            if (ffssw_path_copy(query, ids[i], NULL, 0, &required) != FFSSW_BUFFER_TOO_SMALL ||
                 !required || required > SIZE_MAX / sizeof(*path)) {
                 diagnostic(L"Cannot measure result path.\n"); goto cleanup;
             }
             path = (uint16_t *)malloc(required * sizeof(*path));
             if (!path) { diagnostic(L"Cannot allocate result path.\n"); goto cleanup; }
-            if (winsearch_path_copy(query, ids[i], path, required, &required) != WINSEARCH_OK) {
+            if (ffssw_path_copy(query, ids[i], path, required, &required) != FFSSW_OK) {
                 diagnostic(L"Cannot copy result path.\n"); goto cleanup;
             }
             if (!write_text(STD_OUTPUT_HANDLE, (const wchar_t *)path, required - 1) ||
@@ -98,7 +98,7 @@ int wmain(int argc, wchar_t **argv) {
     result = incomplete ? 3 : 0;
 cleanup:
     free(path);
-    winsearch_query_release(query);
-    winsearch_index_release(index);
+    ffssw_query_release(query);
+    ffssw_index_release(index);
     return result;
 }

@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace winsearch {
+namespace ffssw {
 Snapshot::Snapshot(std::vector<Entry> entries, std::u16string arena)
     : entries_(std::move(entries)), arena_(std::move(arena)) {
     ordered_ids_.reserve(entries_.size() - 1);

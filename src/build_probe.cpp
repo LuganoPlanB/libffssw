@@ -18,7 +18,7 @@ std::expected<int, int> sum(std::span<const int> values, bool fail) noexcept
 }
 }
 
-int winsearch::detail::build_probe(bool fail) noexcept
+int ffssw::detail::build_probe(bool fail) noexcept
 {
     constexpr std::array values{1, 2, 3};
     const auto result = sum(values, fail);

@@ -3,7 +3,7 @@
 #include <iostream>
 
 int main() {
-    using namespace winsearch;
+    using namespace ffssw;
     auto corpus = bench::make_corpus(257);
     auto repeated = bench::make_corpus(257);
     auto changed = bench::make_corpus(257, 43);

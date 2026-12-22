@@ -8,7 +8,7 @@ reconnects. Its default ACL grants the launching user only; the optional
 when installed.
 
 `ntfs_inventory_live` is separate and returns skip code 77 unless
-`WINSEARCH_TEST_NTFS_DRIVE=D` explicitly designates the disposable NTFS target.
+`FFSSW_TEST_NTFS_DRIVE=D` explicitly designates the disposable NTFS target.
 It creates a new child of `D:\libwinsearch-fixture`, tests seven paths including
 two hard links, Unicode and nested directories, and removes only that child.
 It compares path and full object identity sets. A passing fixture comparison
@@ -51,7 +51,7 @@ only the test executable injects the pipe adapter.
 With the broker showing READY:
 
 ```powershell
-$env:WINSEARCH_TEST_NTFS_DRIVE='D'
+$env:FFSSW_TEST_NTFS_DRIVE='D'
 ctest --preset debug --output-on-failure --no-tests=error -V -R '^ntfs_inventory_live$'
 ```
 

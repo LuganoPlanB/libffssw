@@ -3,7 +3,7 @@
 #include <sddl.h>
 #include <string>
 #include <vector>
-namespace winsearch::test_pipe {
+namespace ffssw::test_pipe {
 // Caller frees the result with LocalFree. Never accepts an arbitrary account or SID.
 inline PSECURITY_DESCRIPTOR security_descriptor(bool allow_fixture_runner) {
     Handle token;
@@ -49,4 +49,4 @@ inline PSECURITY_DESCRIPTOR security_descriptor(bool allow_fixture_runner) {
         return nullptr;
     return descriptor;
 }
-} // namespace winsearch::test_pipe
+} // namespace ffssw::test_pipe

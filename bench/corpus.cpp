@@ -3,7 +3,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace winsearch::bench {
+namespace ffssw::bench {
 namespace {
 std::uint64_t mix(std::uint64_t value) {
     value += 0x9e3779b97f4a7c15ULL;

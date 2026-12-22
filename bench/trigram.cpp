@@ -10,7 +10,7 @@
 #include <iostream>
 #include <stdexcept>
 
-using namespace winsearch;
+using namespace ffssw;
 namespace {
 using Clock = std::chrono::steady_clock;
 double elapsed(Clock::time_point start) {
@@ -70,7 +70,7 @@ int main(int argc, char **argv) try {
               << " initial_peak_ws=" << after.PeakWorkingSetSize << '\n';
     corpus.queries.push_back({"common_trigram", u"000", MatchMode::exact, 0});
     corpus.queries.push_back({"absent_trigram", u"QQQ", MatchMode::exact, 0});
-    winsearch_index handle(source);
+    ffssw_index handle(source);
     for (const auto &query : corpus.queries) {
         auto matcher = LiteralMatcher::create(query.term, query.mode);
         require(bool(matcher));
@@ -89,19 +89,19 @@ int main(int argc, char **argv) try {
                     actual = std::move(*result);
                     first = elapsed(start);
                 } else {
-                    winsearch_query *raw{};
-                    require(winsearch_query_create(
+                    ffssw_query *raw{};
+                    require(ffssw_query_create(
                                 &handle, reinterpret_cast<const uint16_t *>(query.term.data()),
                                 query.term.size(),
-                                query.mode == MatchMode::exact ? WINSEARCH_MATCH_EXACT
-                                                               : WINSEARCH_MATCH_IGNORE_CASE,
-                                &raw) == WINSEARCH_OK);
-                    std::unique_ptr<winsearch_query, decltype(&winsearch_query_release)> cursor(
-                        raw, winsearch_query_release);
+                                query.mode == MatchMode::exact ? FFSSW_MATCH_EXACT
+                                                               : FFSSW_MATCH_IGNORE_CASE,
+                                &raw) == FFSSW_OK);
+                    std::unique_ptr<ffssw_query, decltype(&ffssw_query_release)> cursor(
+                        raw, ffssw_query_release);
                     EntryId page[50];
                     std::size_t written{};
                     do {
-                        require(winsearch_query_next(raw, page, 50, &written) == WINSEARCH_OK);
+                        require(ffssw_query_next(raw, page, 50, &written) == FFSSW_OK);
                         if (actual.empty())
                             first = elapsed(start);
                         actual.insert(actual.end(), page, page + written);

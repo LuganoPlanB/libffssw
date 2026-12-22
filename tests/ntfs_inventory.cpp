@@ -7,8 +7,8 @@
 #include <set>
 #include <stdexcept>
 namespace fs = std::filesystem;
-using namespace winsearch;
-using namespace winsearch::ntfs;
+using namespace ffssw;
+using namespace ffssw::ntfs;
 #define CHECK(x)                                                                                   \
     do {                                                                                           \
         if (!(x))                                                                                  \
@@ -100,20 +100,20 @@ static int synthetic() {
     CHECK(!pipe.open(L'C'));
     auto unsupported = pipe.control(nullptr, FSCTL_CREATE_USN_JOURNAL, {}, {});
     CHECK(!unsupported && unsupported.error().code == Code::unsupported);
-    winsearch_index *index = reinterpret_cast<winsearch_index *>(1);
+    ffssw_index *index = reinterpret_cast<ffssw_index *>(1);
     uint64_t skipped{};
-    winsearch_volume_cursor cursor{};
-    CHECK(winsearch_open_volume('?', nullptr, nullptr, &index, &skipped, &cursor) ==
-              WINSEARCH_INVALID_ARGUMENT &&
+    ffssw_volume_cursor cursor{};
+    CHECK(ffssw_open_volume('?', nullptr, nullptr, &index, &skipped, &cursor) ==
+              FFSSW_INVALID_ARGUMENT &&
           !index);
     return 0;
 }
 static int live(bool pipe_mode) {
     wchar_t designated[8]{};
-    if (GetEnvironmentVariableW(L"WINSEARCH_TEST_NTFS_DRIVE", designated, 8) != 1 ||
+    if (GetEnvironmentVariableW(L"FFSSW_TEST_NTFS_DRIVE", designated, 8) != 1 ||
         designated[0] != L'D') {
         std::cout
-            << "SKIP: explicitly set WINSEARCH_TEST_NTFS_DRIVE=D for designated disposable NTFS\n";
+            << "SKIP: explicitly set FFSSW_TEST_NTFS_DRIVE=D for designated disposable NTFS\n";
         return 77;
     }
     WindowsDirectories directories;

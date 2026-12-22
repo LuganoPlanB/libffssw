@@ -1,6 +1,6 @@
 #pragma once
 #include "inventory.h"
-namespace winsearch::ntfs {
+namespace ffssw::ntfs {
 struct ReplayState {
     VolumeSnapshot view;
 };
@@ -8,6 +8,6 @@ struct ReplayState {
 // not imply complete metadata coverage: view.skipped remains authoritative.
 std::expected<ReplayState, Error> replay(wchar_t, const ReplayState &, Io &,
                                          DirectoryIo &,
-                                         winsearch_scan_cancel = nullptr,
+                                         ffssw_scan_cancel = nullptr,
                                          void * = nullptr);
-} // namespace winsearch::ntfs
+} // namespace ffssw::ntfs

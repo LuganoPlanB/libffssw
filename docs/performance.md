@@ -136,11 +136,11 @@ Build with `cmake --preset release` and `cmake --build --preset release`.
 From the repository run twice, using distinct output and nonexistent fixture paths:
 
 ```powershell
-./out/build/release/Release/winsearch_bench.exe --entries 1000000 --seed 42 --runs 30 --output docs/measurements/baseline-1.csv --fixture ../tmp/task-W4MyWB/ingestion-1
-./out/build/release/Release/winsearch_bench.exe --entries 1000000 --seed 42 --runs 30 --output docs/measurements/baseline-2.csv --fixture ../tmp/task-W4MyWB/ingestion-2
+./out/build/release/Release/ffssw_bench.exe --entries 1000000 --seed 42 --runs 30 --output docs/measurements/baseline-1.csv --fixture ../tmp/task-W4MyWB/ingestion-1
+./out/build/release/Release/ffssw_bench.exe --entries 1000000 --seed 42 --runs 30 --output docs/measurements/baseline-2.csv --fixture ../tmp/task-W4MyWB/ingestion-2
 ```
 
-The harness links the actual C ABI implementation and uses `winsearch_query_next`
+The harness links the actual C ABI implementation and uses `ffssw_query_next`
 with capacity 50. It warms each query class once, then records 30 trials.
 First-page and exhaustion times share one steady-clock start, including query
 creation. All-hit time includes writing ordered IDs directly into preallocated
@@ -167,7 +167,7 @@ No cancellation or memory sampling runs inside the scan timing interval.
 
 After warm scans, a separate generated directory fixture creates 1,000 empty
 files. Creation and name-parity checks are outside ingestion timing. The timed
-operation is `winsearch_open_folder`; generated names must match the inventory
+operation is `ffssw_open_folder`; generated names must match the inventory
 and no skips are permitted. Cleanup removes only files and directory created by
 that invocation. A preexisting fixture directory is rejected. This records
 fresh ingestion with uncontrolled OS cache state, not cold disk-cache latency.
@@ -382,7 +382,7 @@ for all seven L4 workloads in both matching modes, including non-ASCII fallback.
 
 ## Trigram experiment: retain offline opt-in only
 
-L11 retains `winsearch_trigram`, `trigram_bench` and `trigram_diff` as buildable
+L11 retains `ffssw_trigram`, `trigram_bench` and `trigram_diff` as buildable
 benchmark/test targets under `BUILD_TESTING`. Production never constructs an index
 or dispatches to it; the DLL and public C cursor always use scalar matching.
 An offline C++ experiment opts in by constructing `experimental::TrigramIndex`

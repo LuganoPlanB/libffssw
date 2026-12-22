@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
-namespace winsearch::test_pipe {
-inline constexpr wchar_t pipe_name[] = L"\\\\.\\pipe\\libwinsearch-disposable-D-v1";
+namespace ffssw::test_pipe {
+inline constexpr wchar_t pipe_name[] = L"\\\\.\\pipe\\libffssw-disposable-D-v1";
 inline constexpr uint32_t magic = 0x3153574c;
 inline constexpr uint32_t capacity = 65536;
 enum class Operation : uint32_t { volume = 1, journal = 2, enumerate = 3, read = 4, stop = 5 };
@@ -31,4 +31,4 @@ inline bool valid(const Request &r) {
         return false;
     }
 }
-} // namespace winsearch::test_pipe
+} // namespace ffssw::test_pipe

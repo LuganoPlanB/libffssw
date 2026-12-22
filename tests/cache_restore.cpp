@@ -167,15 +167,15 @@ static void synthetic() {
     CHECK(!cache::write(path, bytes));
     // Folder/static indexes cannot be checkpointed; invalid arguments stay
     // null.
-    winsearch_index index(initial->snapshot);
+    ffssw_index index(initial->snapshot);
     auto u = path.u16string();
-    CHECK(winsearch_checkpoint(&index,
+    CHECK(ffssw_checkpoint(&index,
                                reinterpret_cast<const uint16_t *>(u.data()),
-                               u.size()) == WINSEARCH_STALE);
-    winsearch_index *out = reinterpret_cast<winsearch_index *>(1);
+                               u.size()) == FFSSW_STALE);
+    ffssw_index *out = reinterpret_cast<ffssw_index *>(1);
     uint32_t rebuilt{};
-    CHECK(winsearch_restore_volume('D', nullptr, 0, nullptr, nullptr, &out,
-                                   &rebuilt) == WINSEARCH_INVALID_ARGUMENT &&
+    CHECK(ffssw_restore_volume('D', nullptr, 0, nullptr, nullptr, &out,
+                                   &rebuilt) == FFSSW_INVALID_ARGUMENT &&
           !out);
     std::cout << "corruption/structure/identities/gaps/offline changes/private "
                  "files validated\n";
@@ -220,7 +220,7 @@ static int benchmark() {
 }
 static int live() {
     wchar_t designated[8]{};
-    if (GetEnvironmentVariableW(L"WINSEARCH_TEST_NTFS_DRIVE", designated, 8) !=
+    if (GetEnvironmentVariableW(L"FFSSW_TEST_NTFS_DRIVE", designated, 8) !=
             1 ||
         designated[0] != L'D')
         return 77;
@@ -246,13 +246,13 @@ static int live() {
     auto caught = replay(L'D', {*initial}, *io, *dirs);
     CHECK(caught);
     auto index = make_live_index(L'D', caught->view, io, dirs);
-    index->generation.state = WINSEARCH_GENERATION_FRESH;
+    index->generation.state = FFSSW_GENERATION_FRESH;
     PrivateDir dir;
     auto file = dir.path / L"snapshot";
     auto u = file.u16string();
-    CHECK(winsearch_checkpoint(index.get(),
+    CHECK(ffssw_checkpoint(index.get(),
                                reinterpret_cast<const uint16_t *>(u.data()),
-                               u.size()) == WINSEARCH_OK);
+                               u.size()) == FFSSW_OK);
     fs::rename(root / L"old", root / L"new");
     auto a = Clock::now();
     auto bytes = cache::read(file);

@@ -1,9 +1,9 @@
 #pragma once
 #include "core/catalog.h"
-#include "libwinsearch.h"
+#include "libffssw.h"
 #include "volume.h"
 #include <memory>
-namespace winsearch::ntfs {
+namespace ffssw::ntfs {
 struct DirectoryEntry {
     std::u16string name;
     FileIdentity identity;
@@ -31,8 +31,8 @@ struct VolumeSnapshot {
     uint64_t volume{};
 };
 std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root, Inventory, DirectoryIo &,
-                                               winsearch_scan_cancel = nullptr,
+                                               ffssw_scan_cancel = nullptr,
                                                void *context = nullptr);
 std::expected<VolumeSnapshot, Error>
-open_volume(wchar_t, Io &, DirectoryIo &, winsearch_scan_cancel = nullptr, void *context = nullptr);
-} // namespace winsearch::ntfs
+open_volume(wchar_t, Io &, DirectoryIo &, ffssw_scan_cancel = nullptr, void *context = nullptr);
+} // namespace ffssw::ntfs

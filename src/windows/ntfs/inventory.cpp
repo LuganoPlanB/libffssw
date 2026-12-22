@@ -5,7 +5,7 @@
 #include <map>
 #include <set>
 #include <tuple>
-namespace winsearch::ntfs {
+namespace ffssw::ntfs {
 namespace {
 struct FileHandle {
     HANDLE value;
@@ -94,7 +94,7 @@ DirectoryPage WindowsDirectories::list(const std::wstring &path) {
 std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root,
                                                Inventory inventory,
                                                DirectoryIo &directories,
-                                               winsearch_scan_cancel cancel,
+                                               ffssw_scan_cancel cancel,
                                                void *context) {
     auto root_identity = directories.identity(root);
     if (!root_identity)
@@ -193,7 +193,7 @@ std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root,
 }
 std::expected<VolumeSnapshot, Error> open_volume(wchar_t drive, Io &io,
                                                  DirectoryIo &directories,
-                                                 winsearch_scan_cancel cancel,
+                                                 ffssw_scan_cancel cancel,
                                                  void *context) {
     if (drive >= L'a' && drive <= L'z')
         drive -= L'a' - L'A';
@@ -205,11 +205,11 @@ std::expected<VolumeSnapshot, Error> open_volume(wchar_t drive, Io &io,
     root += L":\\";
     return reconcile(root, std::move(*inventory), directories, cancel, context);
 }
-} // namespace winsearch::ntfs
-extern "C" winsearch_status
-winsearch_open_volume(uint16_t drive, winsearch_scan_cancel cancel,
-                      void *context, winsearch_index **out, uint64_t *skipped,
-                      winsearch_volume_cursor *cursor) {
+} // namespace ffssw::ntfs
+extern "C" ffssw_status
+ffssw_open_volume(uint16_t drive, ffssw_scan_cancel cancel,
+                      void *context, ffssw_index **out, uint64_t *skipped,
+                      ffssw_volume_cursor *cursor) {
     if (out)
         *out = nullptr;
     if (skipped)
@@ -218,41 +218,41 @@ winsearch_open_volume(uint16_t drive, winsearch_scan_cancel cancel,
         *cursor = {};
     if (!out || !skipped || !cursor ||
         !((drive >= 'A' && drive <= 'Z') || (drive >= 'a' && drive <= 'z')))
-        return WINSEARCH_INVALID_ARGUMENT;
+        return FFSSW_INVALID_ARGUMENT;
     try {
         std::wstring root;
         root += static_cast<wchar_t>(drive);
         root += L":\\";
         auto type = GetDriveTypeW(root.c_str());
         if (type != DRIVE_FIXED && type != DRIVE_REMOVABLE)
-            return WINSEARCH_UNSUPPORTED;
-        auto io = std::make_shared<winsearch::ntfs::WindowsIo>();
+            return FFSSW_UNSUPPORTED;
+        auto io = std::make_shared<ffssw::ntfs::WindowsIo>();
         auto directories =
-            std::make_shared<winsearch::ntfs::WindowsDirectories>();
-        auto result = winsearch::ntfs::open_volume(
+            std::make_shared<ffssw::ntfs::WindowsDirectories>();
+        auto result = ffssw::ntfs::open_volume(
             static_cast<wchar_t>(drive), *io, *directories, cancel, context);
         if (!result) {
             switch (result.error().code) {
-            case winsearch::ntfs::Code::access_denied:
-                return WINSEARCH_ACCESS_DENIED;
-            case winsearch::ntfs::Code::unsupported:
-                return WINSEARCH_UNSUPPORTED;
-            case winsearch::ntfs::Code::cancelled:
-                return WINSEARCH_CANCELLED;
+            case ffssw::ntfs::Code::access_denied:
+                return FFSSW_ACCESS_DENIED;
+            case ffssw::ntfs::Code::unsupported:
+                return FFSSW_UNSUPPORTED;
+            case ffssw::ntfs::Code::cancelled:
+                return FFSSW_CANCELLED;
             default:
-                return WINSEARCH_IO_ERROR;
+                return FFSSW_IO_ERROR;
             }
         }
-        auto index = winsearch::ntfs::make_live_index(
+        auto index = ffssw::ntfs::make_live_index(
             static_cast<wchar_t>(drive), *result, io, directories);
         *skipped = result->skipped;
         *cursor = {result->volume, result->journal.id,
                    result->journal.next.value};
         *out = index.release();
-        return *skipped ? WINSEARCH_PARTIAL : WINSEARCH_OK;
+        return *skipped ? FFSSW_PARTIAL : FFSSW_OK;
     } catch (const std::bad_alloc &) {
-        return WINSEARCH_OUT_OF_MEMORY;
+        return FFSSW_OUT_OF_MEMORY;
     } catch (...) {
-        return WINSEARCH_INTERNAL_ERROR;
+        return FFSSW_INTERNAL_ERROR;
     }
 }

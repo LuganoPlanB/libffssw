@@ -4,7 +4,7 @@
 #include <limits>
 #include <utility>
 
-using namespace winsearch;
+using namespace ffssw;
 #define CHECK(condition) do { if (!(condition)) { \
     std::cerr << "line " << __LINE__ << ": " #condition "\n"; return 1; } } while (false)
 

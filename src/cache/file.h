@@ -1,7 +1,7 @@
 #pragma once
 #include "codec.h"
 #include <filesystem>
-namespace winsearch::cache {
+namespace ffssw::cache {
 // Each adapter instance owns one unique sibling. Destruction removes only that
 // sibling.
 struct FileIo {
@@ -20,4 +20,4 @@ read(const std::filesystem::path &, size_t limit = 512 * 1024 * 1024);
 // closed.
 std::expected<void, Error> write(const std::filesystem::path &,
                                  std::span<const std::byte>);
-} // namespace winsearch::cache
+} // namespace ffssw::cache

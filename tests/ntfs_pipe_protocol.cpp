@@ -1,6 +1,6 @@
 #include "support/ntfs_pipe_protocol.h"
 #include <iostream>
-using namespace winsearch::test_pipe;
+using namespace ffssw::test_pipe;
 #define CHECK(x)                                                                                   \
     do {                                                                                           \
         if (!(x)) {                                                                                \

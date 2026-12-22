@@ -1,7 +1,7 @@
 #include "volume.h"
 #include <array>
 #include <limits>
-namespace winsearch::ntfs {
+namespace ffssw::ntfs {
 static Error error(DWORD e) {
     switch (e) {
     case ERROR_ACCESS_DENIED:
@@ -97,4 +97,4 @@ std::expected<Inventory, Error> enumerate(wchar_t drive, Io &io) {
             inventory.records.push_back(std::move(record));
     }
 }
-} // namespace winsearch::ntfs
+} // namespace ffssw::ntfs

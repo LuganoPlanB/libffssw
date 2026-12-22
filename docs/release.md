@@ -13,11 +13,11 @@ cmake --preset release
 cmake --build --preset release
 ctest --preset release --output-on-failure --no-tests=error
 cmake --install out/build/release --config Release --prefix out/stage
-cmake -S out/stage/share/libwinsearch/examples -B out/consumer -A x64 -DCMAKE_PREFIX_PATH="$PWD/out/stage"
+cmake -S out/stage/share/libffssw/examples -B out/consumer -A x64 -DCMAKE_PREFIX_PATH="$PWD/out/stage"
 cmake --build out/consumer --config Release
 $env:PATH="$PWD/out/stage/bin;$env:PATH"
 .\out\consumer\Release\consumer_c.exe
-$fixture=Join-Path $env:TEMP ("winsearch-example-"+[guid]::NewGuid().ToString('N'))
+$fixture=Join-Path $env:TEMP ("ffssw-example-"+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture -ErrorAction Stop | Out-Null
 try {
     Set-Content -LiteralPath (Join-Path $fixture 'needle.txt') -Value 'example'
@@ -30,11 +30,11 @@ try {
 
 The C client verifies ABI version/error handling. The C++ client demonstrates
 opaque-handle ownership and query pinning and expects a folder with exactly one
-entry. Consumers use `find_package(libwinsearch 0.1 CONFIG REQUIRED)` and link
-`libwinsearch::winsearch`; only libwinsearch.h is public. The package can move
+entry. Consumers use `find_package(libffssw 0.1 CONFIG REQUIRED)` and link
+`libffssw::ffssw`; only libffssw.h is public. The package can move
 as a whole; no source/build include paths or private static libraries are needed.
 The DLL's dependencies are Windows system libraries, UCRT and the separately
-installed Microsoft Visual C++ v14 x64 runtime. Put bin/winsearch.dll beside a
+installed Microsoft Visual C++ v14 x64 runtime. Put bin/ffssw.dll beside a
 client or on its DLL search path. Do not mix Debug and Release runtimes.
 
 See the installed README and header for exact ABI ownership, UTF-16 lengths,
@@ -66,7 +66,7 @@ for ordering, partial results and path limits.
 
 Validation runs package_consumer after relocating a fresh staged prefix and
 package_manifest against an exact installed-file allowlist. Tests use fresh
-owned children under WINSEARCH_PACKAGE_TEST_ROOT (CMake cache path) or TEMP,
+owned children under FFSSW_PACKAGE_TEST_ROOT (CMake cache path) or TEMP,
 remove only those children on success, and retain failures for diagnosis.
 Real-volume validation requires an explicitly designated disposable NTFS drive
 and the manually launched read-only broker; see docs/ntfs-tests.md. A skipped

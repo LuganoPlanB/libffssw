@@ -1,5 +1,5 @@
-#ifndef WINSEARCH_CORE_CATALOG_H
-#define WINSEARCH_CORE_CATALOG_H
+#ifndef FFSSW_CORE_CATALOG_H
+#define FFSSW_CORE_CATALOG_H
 
 #include <cstdint>
 #include <expected>
@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace winsearch {
+namespace ffssw {
 using EntryId = std::uint32_t;
 inline constexpr EntryId root_id = 0;
 

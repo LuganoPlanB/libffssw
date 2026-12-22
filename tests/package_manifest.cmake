@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef nonce)
-set(work "${TEST_ROOT}/libwinsearch-manifest-${CONFIG}-${nonce}")
+set(work "${TEST_ROOT}/libffssw-manifest-${CONFIG}-${nonce}")
 if(EXISTS "${work}")
     message(FATAL_ERROR "Private directory collision")
 endif()

@@ -3,7 +3,7 @@
 #include "support/reference.h"
 #include <iostream>
 
-using namespace winsearch;
+using namespace ffssw;
 int main() {
     CatalogBuilder builder;
     std::vector<reference::Name> names;

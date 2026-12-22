@@ -5,7 +5,7 @@
 #endif
 #include <windows.h>
 #include <winioctl.h>
-namespace winsearch::ntfs {
+namespace ffssw::ntfs {
 struct JournalState {
     uint64_t id{};
     JournalUsn first, next, lowest;
@@ -32,4 +32,4 @@ class WindowsIo final : public Io {
 // Trusted local caller only. Reads existing journal state; never configures it.
 // The journal cursor is captured before enumeration for subsequent replay.
 std::expected<Inventory, Error> enumerate(wchar_t drive, Io &);
-} // namespace winsearch::ntfs
+} // namespace ffssw::ntfs

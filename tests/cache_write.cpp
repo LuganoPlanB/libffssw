@@ -5,7 +5,7 @@
 #include <fstream>
 #include <windows.h>
 #include <sddl.h>
-using namespace winsearch;
+using namespace ffssw;
 struct Fake : cache::FileIo {
     std::vector<std::byte> old{std::byte{42}}, temp;
     int fail{};

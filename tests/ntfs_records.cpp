@@ -1,7 +1,7 @@
 #include "windows/ntfs/volume.h"
 #include <cstring>
 #include <iostream>
-using namespace winsearch::ntfs;
+using namespace ffssw::ntfs;
 #define CHECK(x)                                                                                   \
     do {                                                                                           \
         if (!(x)) {                                                                                \

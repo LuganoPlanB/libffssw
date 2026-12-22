@@ -1,10 +1,10 @@
 #include "core/handles.h"
 #include "corpus.h"
-#include "libwinsearch.h"
+#include "libffssw.h"
 #include "support/reference.h"
 #include <iostream>
 
-using namespace winsearch;
+using namespace ffssw;
 // Production queries always use the scalar path; the offline trigram target is
 // opt-in through its internal C++ interface and never changes the public cursor.
 int main() {
@@ -17,7 +17,7 @@ int main() {
     auto frozen = std::move(builder).freeze();
     if (!frozen)
         return 2;
-    winsearch_index index(std::make_shared<const Snapshot>(std::move(*frozen)));
+    ffssw_index index(std::make_shared<const Snapshot>(std::move(*frozen)));
     auto old = index.snapshot;
     std::size_t comparisons{};
     for (int generation = 0; generation < 2; ++generation) {
@@ -50,20 +50,20 @@ int main() {
                     reference::scan(names, std::wstring(term.begin(), term.end()), mode);
                 if (!expected)
                     return 3;
-                winsearch_query *raw{};
-                if (winsearch_query_create(&index, reinterpret_cast<const uint16_t *>(term.data()),
+                ffssw_query *raw{};
+                if (ffssw_query_create(&index, reinterpret_cast<const uint16_t *>(term.data()),
                                            term.size(),
-                                           mode == MatchMode::exact ? WINSEARCH_MATCH_EXACT
-                                                                    : WINSEARCH_MATCH_IGNORE_CASE,
-                                           &raw) != WINSEARCH_OK)
+                                           mode == MatchMode::exact ? FFSSW_MATCH_EXACT
+                                                                    : FFSSW_MATCH_IGNORE_CASE,
+                                           &raw) != FFSSW_OK)
                     return 4;
-                std::unique_ptr<winsearch_query, decltype(&winsearch_query_release)> cursor(
-                    raw, winsearch_query_release);
+                std::unique_ptr<ffssw_query, decltype(&ffssw_query_release)> cursor(
+                    raw, ffssw_query_release);
                 std::vector<EntryId> actual;
                 EntryId page[2];
                 std::size_t written{};
                 do {
-                    if (winsearch_query_next(raw, page, 2, &written) != WINSEARCH_OK)
+                    if (ffssw_query_next(raw, page, 2, &written) != FFSSW_OK)
                         return 5;
                     actual.insert(actual.end(), page, page + written);
                 } while (written);

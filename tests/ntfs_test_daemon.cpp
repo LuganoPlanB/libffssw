@@ -13,7 +13,7 @@
 #include <vector>
 #include <windows.h>
 #include <winioctl.h>
-using namespace winsearch::test_pipe;
+using namespace ffssw::test_pipe;
 static DWORD control(HANDLE volume, DWORD code, void *input, DWORD input_size, void *output,
                      DWORD output_size, DWORD &count) {
     if (DeviceIoControl(volume, code, input, input_size, output, output_size, &count, nullptr))

@@ -1,10 +1,10 @@
-#ifndef WINSEARCH_CORE_TRIGRAM_H
-#define WINSEARCH_CORE_TRIGRAM_H
+#ifndef FFSSW_CORE_TRIGRAM_H
+#define FFSSW_CORE_TRIGRAM_H
 
 #include "match.h"
 #include <memory>
 
-namespace winsearch::experimental {
+namespace ffssw::experimental {
 // Removable experiment: production queries do not build or use these postings.
 // Holding the source alive prevents address reuse from matching a stale generation.
 class TrigramIndex {
@@ -25,5 +25,5 @@ class TrigramIndex {
     std::vector<List> lists_;
     std::vector<EntryId> ranks_;
 };
-} // namespace winsearch::experimental
+} // namespace ffssw::experimental
 #endif

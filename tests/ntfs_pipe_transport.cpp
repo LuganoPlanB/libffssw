@@ -6,7 +6,7 @@
 #include <iostream>
 #include <string>
 #include <thread>
-using namespace winsearch::test_pipe;
+using namespace ffssw::test_pipe;
 int main(int argc, char **argv) {
     const auto name =
         std::wstring(pipe_name) + L"-loopback-" + std::to_wstring(GetCurrentProcessId());

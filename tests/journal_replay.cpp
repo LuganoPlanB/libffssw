@@ -125,7 +125,7 @@ static void run() {
 }
 static int live() {
     wchar_t designated[8]{};
-    if (GetEnvironmentVariableW(L"WINSEARCH_TEST_NTFS_DRIVE", designated, 8) !=
+    if (GetEnvironmentVariableW(L"FFSSW_TEST_NTFS_DRIVE", designated, 8) !=
             1 ||
         designated[0] != L'D') {
         std::cout << "SKIP: designated D: required\n";

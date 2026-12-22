@@ -1,7 +1,7 @@
 #include "codec.h"
 #include <limits>
 #include <stdexcept>
-namespace winsearch::cache {
+namespace ffssw::cache {
 namespace {
 void put(std::vector<std::byte> &b, uint64_t v, unsigned n = 8) {
     for (unsigned i = 0; i < n; ++i)
@@ -135,4 +135,4 @@ std::expected<Checkpoint, Error> decode(std::span<const std::byte> b,
     return Checkpoint{std::move(*snapshot),
                       {get(b, 24), get(b, 32), get(b, 40), get(b, 48)}};
 }
-} // namespace winsearch::cache
+} // namespace ffssw::cache

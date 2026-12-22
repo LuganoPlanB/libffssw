@@ -4,7 +4,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-namespace winsearch::test_pipe {
+namespace ffssw::test_pipe {
 struct Handle {
     HANDLE value{INVALID_HANDLE_VALUE};
     ~Handle() {
@@ -43,4 +43,4 @@ inline bool acknowledge(HANDLE pipe) {
     uint32_t ack{};
     return transfer(pipe, &ack, sizeof(ack), false) && ack == 0x3153574c;
 }
-} // namespace winsearch::test_pipe
+} // namespace ffssw::test_pipe

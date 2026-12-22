@@ -5,7 +5,7 @@
 #include <span>
 #include <string>
 #include <vector>
-namespace winsearch::ntfs {
+namespace ffssw::ntfs {
 enum class Code { malformed, unsupported, access_denied, io, end, no_progress, invalid_argument, cancelled };
 struct Error {
     Code code;
@@ -31,4 +31,4 @@ struct EnumerationPage {
 };
 // Supports USN_RECORD_V2 only; unknown versions fail the entire page.
 std::expected<EnumerationPage, Error> parse_enumeration(std::span<const std::byte>);
-} // namespace winsearch::ntfs
+} // namespace ffssw::ntfs

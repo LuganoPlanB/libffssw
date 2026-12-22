@@ -1,8 +1,8 @@
-#ifndef WINSEARCH_TEST_REFERENCE_H
-#define WINSEARCH_TEST_REFERENCE_H
+#ifndef FFSSW_TEST_REFERENCE_H
+#define FFSSW_TEST_REFERENCE_H
 #include "core/match.h"
 
-namespace winsearch::reference {
+namespace ffssw::reference {
 struct Name {
     EntryId id;
     std::wstring text;

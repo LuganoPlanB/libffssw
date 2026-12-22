@@ -1,4 +1,6 @@
-# libwinsearch
+# libffssw
+
+**The Fastest File System Search in the West**
 
 Copyright (C) 2026-2027 Denis Roio, Plan-B foundation
 
@@ -13,8 +15,8 @@ From a developer PowerShell in this directory:
 cmake --preset debug
 cmake --build --preset debug
 ctest --preset debug --output-on-failure --no-tests=error
-.\out\build\debug\Debug\winsearch_find.exe "C:\Users\me\Documents" ".txt"
-.\out\build\debug\Debug\winsearch_find.exe "C:\My Files" "" > paths.txt
+.\out\build\debug\Debug\ffssw_find.exe "C:\Users\me\Documents" ".txt"
+.\out\build\debug\Debug\ffssw_find.exe "C:\My Files" "" > paths.txt
 ```
 
 Use the corresponding `release` presets for an optimized build. Keep the DLL
@@ -41,16 +43,16 @@ contribute to this count. Access failures and concurrent deletions can also
 make a scan incomplete. A live traversal is not a security sandbox: concurrent
 renames or replacements can alter the tree during scanning.
 
-See `include/libwinsearch.h` for ownership, explicit UTF-16 lengths, cancellation
+See `include/libffssw.h` for ownership, explicit UTF-16 lengths, cancellation
 and concurrency rules. Snapshots and IDs belong to one generation; queries pin
 their snapshot even after the index handle is released. The current directory
 provider does not watch for subsequent filesystem changes.
 
-The separate `winsearch_open_volume` operation opts into trusted local NTFS
+The separate `ffssw_open_volume` operation opts into trusted local NTFS
 metadata access. It requires direct volume read access and an existing USN
 journal. It never requests elevation or configures the journal. Supported bulk
-records are V2; other versions return `WINSEARCH_UNSUPPORTED`. Access denial
-returns `WINSEARCH_ACCESS_DENIED`. Keep resulting indexes within the trusted
+records are V2; other versions return `FFSSW_UNSUPPORTED`. Access denial
+returns `FFSSW_ACCESS_DENIED`. Keep resulting indexes within the trusted
 caller: raw volume metadata may expose names beyond directory permissions.
 
 Ingestion resolves full file references, including sequence numbers, against
@@ -63,24 +65,24 @@ the initial generation is stale until explicitly refreshed. Directory
 evidence is collected under caller credentials and has the same concurrent
 replacement limits as the folder provider.
 
-`winsearch_refresh` catches up to a captured journal end and publishes an
+`ffssw_refresh` catches up to a captured journal end and publishes an
 immutable generation. Queries created before publication retain their old
-snapshot; later queries pin the new one. `winsearch_get_generation` returns the
+snapshot; later queries pin the new one. `ffssw_get_generation` returns the
 cursor, generation number, freshness state and independent coverage issue count.
 Freshness describes the captured end, with no background polling. Refresh
 serializes writers and performs I/O outside the publication lock. Cancellation
 or errors retain the old snapshot/cursor and mark it stale. Journal replacement
-or lost history returns `WINSEARCH_REBUILD_REQUIRED`; call `winsearch_rebuild`
+or lost history returns `FFSSW_REBUILD_REQUIRED`; call `ffssw_rebuild`
 to inventory and catch up again. Partial metadata remains partial even when its
-journal cursor is fresh. `winsearch_shutdown` prevents further publications and
+journal cursor is fresh. `ffssw_shutdown` prevents further publications and
 waits for the writer; pinned queries remain usable. Join concurrent callers
 before releasing the index, and do not reenter updates from cancel callbacks.
 
 Disposable-volume tests and the manually launched test broker are described in
 [`docs/ntfs-tests.md`](docs/ntfs-tests.md). The broker is separate from the DLL.
 
-Explicit NTFS checkpoints use `winsearch_checkpoint` on a fresh generation and
-`winsearch_restore_volume` at startup. Saving is opt-in. Supply an absolute local
+Explicit NTFS checkpoints use `ffssw_checkpoint` on a fresh generation and
+`ffssw_restore_volume` at startup. Saving is opt-in. Supply an absolute local
 path inside an existing directory owned by the process user, with a protected
 DACL granting only that user access (for example `D:P(A;OICI;FA;;;<user SID>)`).
 The library rejects reparse ancestors, remote/mapped network drives and files
