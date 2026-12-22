@@ -49,7 +49,7 @@ struct Fixture : Io, DirectoryIo {
     int enums{}, lists{}, closes{};
     uint64_t journal = 7;
     int64_t first = 0;
-    bool stuck{}, fail{}, duplicate = true;
+    bool stuck{}, fail{}, fail_enum{}, duplicate = true;
     bool churn{};
     std::function<void()> during;
     std::expected<HANDLE, Error> open(wchar_t) override {
@@ -99,6 +99,8 @@ struct Fixture : Io, DirectoryIo {
         }
         if (code == FSCTL_ENUM_USN_DATA) {
             ++enums;
+            if (fail_enum)
+                return std::unexpected(Error{Code::io, ERROR_ACCESS_DENIED});
             MFT_ENUM_DATA_V0 request{};
             std::memcpy(&request, in.data(), sizeof(request));
             if (request.StartFileReferenceNumber)

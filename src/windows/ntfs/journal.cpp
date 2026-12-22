@@ -53,6 +53,7 @@ parents(std::shared_ptr<const Snapshot> owner,
             identities[old.entries()[id].identity.low].push_back(id);
     }
     std::map<EntryId, DirectoryPage> replacements;
+    bool incomplete = false;
     for (auto file : affected) {
         EntryId parent = root_id;
         if (file != root_identity->low) {
@@ -76,8 +77,14 @@ parents(std::shared_ptr<const Snapshot> owner,
         if (!identity || *identity != FileIdentity{volume, file, 0})
             return std::unexpected(Error{Code::unsupported});
         auto page = directories.list(path);
-        if (page.failed || page.skipped)
+        if (page.failed)
             return std::unexpected(Error{Code::io, ERROR_ACCESS_DENIED});
+        if (page.skipped) {
+            // An omitted entry could be an existing child. Let full inventory
+            // reconcile the names and publish the resulting partial coverage.
+            incomplete = true;
+            continue;
+        }
         std::map<std::u16string_view, FileIdentity> known_children;
         for (auto id : children[parent])
             known_children.emplace(old.name(id), old.entries()[id].identity);
@@ -97,6 +104,8 @@ parents(std::shared_ptr<const Snapshot> owner,
         }
         replacements.emplace(parent, std::move(page));
     }
+    if (incomplete)
+        return std::unexpected(Error{Code::unsupported});
     CatalogBuilder builder;
     std::vector<EntryId> mapped(old.entries().size());
     std::vector<EntryId> pending{root_id};

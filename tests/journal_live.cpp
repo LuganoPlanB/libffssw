@@ -143,6 +143,69 @@ static void synthetic() {
     winsearch_query_release(survivor);
     winsearch_query_release(old);
 }
+static void partial_parents() {
+    auto fixture = std::make_shared<Fixture>();
+    const std::wstring root = L"\\\\?\\D:\\";
+    fixture->pages[root] = {{{u"A", {42, 10, 0}, true},
+                             {u"B", {42, 11, 0}, true}}};
+    auto &partial = fixture->pages[root + L"A"];
+    partial.entries = {{u"old", {42, 20, 0}}};
+    partial.skipped = 1;
+    fixture->records = {{10, 5, {}, FILE_ATTRIBUTE_DIRECTORY, u"A"},
+                        {11, 5, {}, FILE_ATTRIBUTE_DIRECTORY, u"B"},
+                        {20, 10, {}, 0, u"old"}};
+    auto view = reconcile(root, {42, {7, {}, {}, {}}, fixture->records},
+                          *fixture);
+    CHECK(view && view->skipped == 1);
+    auto index = make_live_index(L'D', *view, fixture, fixture);
+    using Query =
+        std::unique_ptr<winsearch_query, decltype(&winsearch_query_release)>;
+    auto pin = [&] {
+        return Query(query(index.get()), winsearch_query_release);
+    };
+    auto old = pin();
+    auto saved = generation(index.get());
+
+    partial.entries.push_back({u"new", {42, 21, 0}});
+    fixture->records.push_back({21, 10, {}, 0, u"new"});
+    fixture->event(21, 10, u"new", USN_REASON_FILE_CREATE);
+    auto &unrelated = fixture->pages[root + L"B"];
+    unrelated.entries = {{u"other", {42, 22, 0}}};
+    fixture->records.push_back({22, 11, {}, 0, u"other"});
+    fixture->event(22, 11, u"other", USN_REASON_FILE_CREATE);
+
+    const std::set<std::u16string> old_paths{u"A", u"B", u"A\\old"};
+    auto check_preserved = [&] {
+        auto current = generation(index.get());
+        CHECK(current.state == WINSEARCH_GENERATION_STALE);
+        CHECK(current.cursor.next_usn == saved.cursor.next_usn);
+        CHECK(current.generation == saved.generation);
+        CHECK(current.skipped == saved.skipped);
+        CHECK(paths(pin().get()) == old_paths);
+    };
+
+    unrelated.failed = true;
+    CHECK(winsearch_refresh(index.get(), nullptr, nullptr) == WINSEARCH_IO_ERROR);
+    CHECK(fixture->enums == 0);
+    check_preserved();
+    unrelated.failed = false;
+
+    fixture->fail_enum = true;
+    CHECK(winsearch_refresh(index.get(), nullptr, nullptr) == WINSEARCH_IO_ERROR);
+    CHECK(fixture->enums == 1);
+    check_preserved();
+    fixture->fail_enum = false;
+
+    CHECK(winsearch_refresh(index.get(), nullptr, nullptr) == WINSEARCH_PARTIAL);
+    auto fresh = generation(index.get());
+    CHECK(fresh.state == WINSEARCH_GENERATION_FRESH && fresh.skipped == 1);
+    CHECK(fresh.cursor.next_usn == 200 &&
+          fresh.generation == saved.generation + 1);
+    const std::set<std::u16string> fresh_paths{
+        u"A", u"B", u"A\\old", u"A\\new", u"B\\other"};
+    CHECK(paths(pin().get()) == fresh_paths);
+    CHECK(paths(old.get()) == old_paths);
+}
 static int live() {
     wchar_t designated[8]{};
     if (GetEnvironmentVariableW(L"WINSEARCH_TEST_NTFS_DRIVE", designated, 8) !=
@@ -206,6 +269,7 @@ int main(int argc, char **) {
         if (argc > 1)
             return live();
         synthetic();
+        partial_parents();
         return 0;
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';
