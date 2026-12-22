@@ -7,6 +7,18 @@ if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "libffssw requires Windows x64 or ARM64 and MSVC")
 endif()
 
+# Probe the selected STL and language mode without capping future toolsets.
+block()
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+    try_compile(has_cxx23 SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/build_probe.cpp"
+        CXX_STANDARD 23 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO
+        NO_CACHE OUTPUT_VARIABLE probe_log)
+    if(NOT has_cxx23)
+        message(FATAL_ERROR "C++23 std::expected and std::span are required. "
+            "Use VS 2022 17.3 or later with updated C++ tools.\n${probe_log}")
+    endif()
+endblock()
+
 add_library(ffssw_build_probe OBJECT src/build_probe.cpp)
 target_compile_features(ffssw_build_probe PRIVATE cxx_std_23)
 set_target_properties(ffssw_build_probe PROPERTIES CXX_EXTENSIONS OFF)
