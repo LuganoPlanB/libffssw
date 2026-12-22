@@ -27,11 +27,11 @@ class Writer final : public ffssw_updates {
                              ffssw_scan_cancel cancel,
                              void *context) override {
         std::lock_guard writer(writer_);
-        if (stopped_.load())
-            return FFSSW_SHUTDOWN;
         ReplayState saved;
         {
             std::lock_guard lock(index.mutex);
+            if (stopped_.load())
+                return FFSSW_SHUTDOWN;
             if (!rebuild &&
                 index.generation.state == FFSSW_GENERATION_REBUILD_REQUIRED)
                 return FFSSW_REBUILD_REQUIRED;
@@ -47,12 +47,13 @@ class Writer final : public ffssw_updates {
         Cancellation cancellation{*this, cancel, context};
         auto stale = [&](ffssw_status status) {
             std::lock_guard lock(index.mutex);
-            index.generation.state = stopped_.load()
+            const bool stopped = stopped_.load();
+            index.generation.state = stopped
                                          ? FFSSW_GENERATION_SHUTDOWN
                                      : status == FFSSW_REBUILD_REQUIRED
                                          ? FFSSW_GENERATION_REBUILD_REQUIRED
                                          : FFSSW_GENERATION_STALE;
-            return stopped_.load() ? FFSSW_SHUTDOWN : status;
+            return stopped ? FFSSW_SHUTDOWN : status;
         };
         try {
             if (Cancellation::check(&cancellation))
@@ -86,6 +87,8 @@ class Writer final : public ffssw_updates {
                 index.generation.state = FFSSW_GENERATION_SHUTDOWN;
                 return FFSSW_SHUTDOWN;
             }
+            // Commit the snapshot and cursor together under the same lock
+            // that closes publication. The last caller poll is outside it.
             index.snapshot = std::move(next->view.snapshot);
             index.generation = {{next->view.volume, next->view.journal.id,
                                  next->view.journal.next.value},
@@ -100,14 +103,12 @@ class Writer final : public ffssw_updates {
         }
     }
     void shutdown(ffssw_index &index) override {
-        stopped_.store(true);
         {
             std::lock_guard lock(index.mutex);
+            stopped_.store(true);
             index.generation.state = FFSSW_GENERATION_SHUTDOWN;
         }
         std::lock_guard writer(writer_);
-        std::lock_guard lock(index.mutex);
-        index.generation.state = FFSSW_GENERATION_SHUTDOWN;
     }
 };
 } // namespace

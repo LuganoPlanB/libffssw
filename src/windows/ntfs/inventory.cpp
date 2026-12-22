@@ -52,7 +52,11 @@ WindowsDirectories::identity(const std::wstring &path) {
     std::memcpy(&id.high, info.FileId.Identifier + 8, 8);
     return id;
 }
-DirectoryPage WindowsDirectories::list(const std::wstring &path) {
+std::expected<DirectoryPage, Error>
+WindowsDirectories::list(const std::wstring &path, CancellationProbe cancel, void *context) {
+    const auto cancelled = [cancel, context] { return cancel && cancel(context); };
+    if (cancelled())
+        return std::unexpected(Error{Code::cancelled});
     DirectoryPage page;
     auto attributes = GetFileAttributesW(path.c_str());
     if (attributes == INVALID_FILE_ATTRIBUTES ||
@@ -63,12 +67,16 @@ DirectoryPage WindowsDirectories::list(const std::wstring &path) {
     }
     WIN32_FIND_DATAW data{};
     auto pattern = path + (path.back() == L'\\' ? L"*" : L"\\*");
+    if (cancelled())
+        return std::unexpected(Error{Code::cancelled});
     FindHandle handle{FindFirstFileW(pattern.c_str(), &data)};
     if (handle.value == INVALID_HANDLE_VALUE) {
         page.failed = GetLastError() != ERROR_FILE_NOT_FOUND;
         return page;
     }
     for (;;) {
+        if (cancelled())
+            return std::unexpected(Error{Code::cancelled});
         std::wstring_view name(data.cFileName);
         if (name != L"." && name != L"..") {
             std::u16string units;
@@ -84,6 +92,8 @@ DirectoryPage WindowsDirectories::list(const std::wstring &path) {
             else
                 ++page.skipped;
         }
+        if (cancelled())
+            return std::unexpected(Error{Code::cancelled});
         if (!FindNextFileW(handle.value, &data)) {
             page.failed = GetLastError() != ERROR_NO_MORE_FILES;
             break;
@@ -96,6 +106,9 @@ std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root,
                                                DirectoryIo &directories,
                                                ffssw_scan_cancel cancel,
                                                void *context) {
+    const auto cancelled = [cancel, context] { return cancel && cancel(context); };
+    if (cancelled())
+        return std::unexpected(Error{Code::cancelled});
     auto root_identity = directories.identity(root);
     if (!root_identity)
         return std::unexpected(root_identity.error());
@@ -105,6 +118,8 @@ std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root,
     // numbers.
     std::map<uint64_t, const Record *> objects;
     for (const auto &record : inventory.records) {
+        if (cancelled())
+            return std::unexpected(Error{Code::cancelled});
         if (!objects.emplace(record.file, &record).second)
             return std::unexpected(Error{Code::malformed});
     }
@@ -117,10 +132,14 @@ std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root,
     std::set<uint64_t> primary{root_identity->low};
     std::set<uint64_t> unresolved;
     for (const auto &[id, record] : objects) {
+        if (cancelled())
+            return std::unexpected(Error{Code::cancelled});
         std::vector<uint64_t> chain;
         std::set<uint64_t> active;
         auto cursor = id;
         while (!primary.contains(cursor) && !unresolved.contains(cursor)) {
+            if (cancelled())
+                return std::unexpected(Error{Code::cancelled});
             auto object = objects.find(cursor);
             if (object == objects.end() || !active.insert(cursor).second ||
                 !valid_name(object->second->name))
@@ -134,6 +153,8 @@ std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root,
             continue;
         }
         while (!chain.empty()) {
+            if (cancelled())
+                return std::unexpected(Error{Code::cancelled});
             auto next = chain.back();
             chain.pop_back();
             primary.insert(next);
@@ -150,16 +171,22 @@ std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root,
     std::set<uint64_t> matched_primary{root_identity->low};
     std::set<uint64_t> visited{root_identity->low};
     while (!pending.empty()) {
-        if (cancel && cancel(context))
+        if (cancelled())
             return std::unexpected(Error{Code::cancelled});
         auto current = std::move(pending.back());
         pending.pop_back();
-        auto page = directories.list(current.path);
-        output.skipped += page.skipped;
-        if (page.failed)
+        auto page = directories.list(current.path, cancel, context);
+        if (!page)
+            return std::unexpected(page.error());
+        if (cancelled())
+            return std::unexpected(Error{Code::cancelled});
+        output.skipped += page->skipped;
+        if (page->failed)
             ++output.skipped;
         std::set<std::u16string> names;
-        for (const auto &item : page.entries) {
+        for (const auto &item : page->entries) {
+            if (cancelled())
+                return std::unexpected(Error{Code::cancelled});
             if (!valid_name(item.name) || !names.insert(item.name).second)
                 return std::unexpected(Error{Code::malformed});
             if (item.identity.volume != inventory.volume ||
@@ -182,12 +209,19 @@ std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root,
             }
         }
     }
-    for (const auto id : primary)
+    for (const auto id : primary) {
+        if (cancelled())
+            return std::unexpected(Error{Code::cancelled});
         if (!matched_primary.contains(id))
             ++output.skipped;
+    }
+    if (cancelled())
+        return std::unexpected(Error{Code::cancelled});
     auto snapshot = std::move(builder).freeze();
     if (!snapshot)
         return std::unexpected(Error{Code::malformed});
+    if (cancelled())
+        return std::unexpected(Error{Code::cancelled});
     output.snapshot = std::make_shared<const Snapshot>(std::move(*snapshot));
     return output;
 }
@@ -197,7 +231,7 @@ std::expected<VolumeSnapshot, Error> open_volume(wchar_t drive, Io &io,
                                                  void *context) {
     if (drive >= L'a' && drive <= L'z')
         drive -= L'a' - L'A';
-    auto inventory = enumerate(drive, io);
+    auto inventory = enumerate(drive, io, cancel, context);
     if (!inventory)
         return std::unexpected(inventory.error());
     std::wstring root = L"\\\\?\\";
@@ -245,6 +279,8 @@ ffssw_open_volume(uint16_t drive, ffssw_scan_cancel cancel,
         }
         auto index = ffssw::ntfs::make_live_index(
             static_cast<wchar_t>(drive), *result, io, directories);
+        if (cancel && cancel(context))
+            return FFSSW_CANCELLED;
         *skipped = result->skipped;
         *cursor = {result->volume, result->journal.id,
                    result->journal.next.value};

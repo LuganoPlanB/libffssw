@@ -30,6 +30,13 @@ Only one writer updates an index at a time. The writer does its I/O outside
 the lock that publishes a new snapshot. Existing queries keep their original
 results. Create a new query to see the changes.
 
+Cancellation is cooperative. A synchronous Windows request already in flight
+must return before the writer can stop, and shutdown waits for that writer.
+The writer polls the caller once more before taking the publication lock.
+The commit point is the snapshot and cursor replacement under that lock.
+A cancellation request made after the last poll can miss that publication.
+Shutdown closes publication under the same lock.
+
 - If you cancel a refresh or it fails, the previous snapshot and cursor remain available. Check the generation state before relying on them.
 - If the journal changed or lost history, @ref FFSSW_REBUILD_REQUIRED tells you to call @ref ffssw_rebuild. It scans the volume again and catches up on changes.
 - Call @ref ffssw_shutdown to stop publication and wait for the writer. Existing queries still work. Wait for callers to finish before releasing the index. Never start another update or shut down from a cancellation callback.

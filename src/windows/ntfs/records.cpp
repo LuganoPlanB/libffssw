@@ -6,12 +6,16 @@ template <class T> static T read(std::span<const std::byte> b, size_t p) {
     std::memcpy(&value, b.data() + p, sizeof(value));
     return value;
 }
-std::expected<EnumerationPage, Error> parse_enumeration(std::span<const std::byte> b) {
+std::expected<EnumerationPage, Error> parse_enumeration(std::span<const std::byte> b,
+                                                       CancellationProbe cancel, void *context) {
     if (b.size() < 8)
         return std::unexpected(Error{Code::malformed});
     EnumerationPage page{{read<uint64_t>(b, 0)}, {}};
     size_t cursor = 8;
     while (cursor < b.size()) {
+        constexpr size_t records_per_poll = 64;
+        if (cancel && page.records.size() % records_per_poll == 0 && cancel(context))
+            return std::unexpected(Error{Code::cancelled});
         auto r = b.subspan(cursor);
         if (r.size() < 8)
             return std::unexpected(Error{Code::malformed});

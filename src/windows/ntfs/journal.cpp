@@ -37,7 +37,10 @@ bool readable(const JournalState &state, const JournalState &saved) {
 std::expected<std::shared_ptr<const Snapshot>, Error>
 parents(std::shared_ptr<const Snapshot> owner,
         const std::set<uint64_t> &affected, const std::wstring &root,
-        DirectoryIo &directories, uint64_t volume) {
+        DirectoryIo &directories, uint64_t volume, CancellationProbe cancel, void *context) {
+    const auto cancelled = [cancel, context] { return cancel && cancel(context); };
+    if (cancelled())
+        return std::unexpected(Error{Code::cancelled});
     const auto &old = *owner;
     auto root_identity = directories.identity(root);
     if (!root_identity || root_identity->volume != volume ||
@@ -48,6 +51,8 @@ parents(std::shared_ptr<const Snapshot> owner,
     std::vector<std::vector<EntryId>> children(old.entries().size());
     std::map<uint64_t, std::vector<EntryId>> identities;
     for (EntryId id = 1; id < old.entries().size(); ++id) {
+        if (cancelled())
+            return std::unexpected(Error{Code::cancelled});
         children[old.entries()[id].parent].push_back(id);
         if (affected.contains(old.entries()[id].identity.low))
             identities[old.entries()[id].identity.low].push_back(id);
@@ -55,6 +60,8 @@ parents(std::shared_ptr<const Snapshot> owner,
     std::map<EntryId, DirectoryPage> replacements;
     bool incomplete = false;
     for (auto file : affected) {
+        if (cancelled())
+            return std::unexpected(Error{Code::cancelled});
         EntryId parent = root_id;
         if (file != root_identity->low) {
             auto found = identities.find(file);
@@ -76,20 +83,29 @@ parents(std::shared_ptr<const Snapshot> owner,
         auto identity = directories.identity(path);
         if (!identity || *identity != FileIdentity{volume, file, 0})
             return std::unexpected(Error{Code::unsupported});
-        auto page = directories.list(path);
-        if (page.failed)
+        auto page = directories.list(path, cancel, context);
+        if (!page)
+            return std::unexpected(page.error());
+        if (cancelled())
+            return std::unexpected(Error{Code::cancelled});
+        if (page->failed)
             return std::unexpected(Error{Code::io, ERROR_ACCESS_DENIED});
-        if (page.skipped) {
+        if (page->skipped) {
             // An omitted entry could be an existing child. Let full inventory
             // reconcile the names and publish the resulting partial coverage.
             incomplete = true;
             continue;
         }
         std::map<std::u16string_view, FileIdentity> known_children;
-        for (auto id : children[parent])
+        for (auto id : children[parent]) {
+            if (cancelled())
+                return std::unexpected(Error{Code::cancelled});
             known_children.emplace(old.name(id), old.entries()[id].identity);
+        }
         // A newly discovered directory could contain an unseen subtree.
-        for (const auto &item : page.entries) {
+        for (const auto &item : page->entries) {
+            if (cancelled())
+                return std::unexpected(Error{Code::cancelled});
             if (item.identity.volume != volume || item.identity.high ||
                 item.name.empty() || item.name == u"." || item.name == u".." ||
                 item.name.find_first_of(u"\\/:") != item.name.npos ||
@@ -102,7 +118,7 @@ parents(std::shared_ptr<const Snapshot> owner,
                     return std::unexpected(Error{Code::unsupported});
             }
         }
-        replacements.emplace(parent, std::move(page));
+        replacements.emplace(parent, std::move(*page));
     }
     if (incomplete)
         return std::unexpected(Error{Code::unsupported});
@@ -110,15 +126,22 @@ parents(std::shared_ptr<const Snapshot> owner,
     std::vector<EntryId> mapped(old.entries().size());
     std::vector<EntryId> pending{root_id};
     while (!pending.empty()) {
+        if (cancelled())
+            return std::unexpected(Error{Code::cancelled});
         const auto parent = pending.back();
         pending.pop_back();
         auto replacement = replacements.find(parent);
         std::set<std::u16string> names;
         if (replacement != replacements.end()) {
             std::map<std::u16string_view, EntryId> old_names;
-            for (auto id : children[parent])
+            for (auto id : children[parent]) {
+                if (cancelled())
+                    return std::unexpected(Error{Code::cancelled});
                 old_names.emplace(old.name(id), id);
+            }
             for (const auto &item : replacement->second.entries) {
+                if (cancelled())
+                    return std::unexpected(Error{Code::cancelled});
                 if (!names.insert(item.name).second)
                     return std::unexpected(Error{Code::malformed});
                 auto added =
@@ -136,6 +159,8 @@ parents(std::shared_ptr<const Snapshot> owner,
             }
         } else {
             for (EntryId id : children[parent]) {
+                if (cancelled())
+                    return std::unexpected(Error{Code::cancelled});
                 auto added =
                     builder.add(mapped.at(parent), old.entries()[id].identity,
                                 old.name(id));
@@ -146,9 +171,13 @@ parents(std::shared_ptr<const Snapshot> owner,
             }
         }
     }
+    if (cancelled())
+        return std::unexpected(Error{Code::cancelled});
     auto frozen = std::move(builder).freeze();
     if (!frozen)
         return std::unexpected(Error{Code::malformed});
+    if (cancelled())
+        return std::unexpected(Error{Code::cancelled});
     return std::make_shared<const Snapshot>(std::move(*frozen));
 }
 } // namespace
@@ -159,6 +188,9 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
         drive -= L'a' - L'A';
     if (drive < L'A' || drive > L'Z' || !saved.view.snapshot)
         return std::unexpected(Error{Code::invalid_argument});
+    const auto cancelled = [cancel, context] { return cancel && cancel(context); };
+    if (cancelled())
+        return std::unexpected(Error{Code::cancelled});
     auto opened = io.open(drive);
     if (!opened)
         return std::unexpected(opened.error());
@@ -169,9 +201,11 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
     root += L":\\";
     std::array<std::byte, 65536> buffer;
     for (unsigned pass = 0; pass < 32; ++pass) {
-        if (cancel && cancel(context))
+        if (cancelled())
             return std::unexpected(Error{Code::cancelled});
         auto fence = query(io, handle.value);
+        if (cancelled())
+            return std::unexpected(Error{Code::cancelled});
         if (!fence)
             return std::unexpected(fence.error());
         if (!readable(*fence, candidate.view.journal))
@@ -181,7 +215,7 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
         bool rebuild = false;
         std::set<uint64_t> affected;
         while (cursor < fence->next.value) {
-            if (cancel && cancel(context))
+            if (cancelled())
                 return std::unexpected(Error{Code::cancelled});
             READ_USN_JOURNAL_DATA_V0 request{};
             request.StartUsn = cursor;
@@ -189,11 +223,13 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
             request.UsnJournalID = fence->id;
             auto got = io.control(handle.value, FSCTL_READ_USN_JOURNAL,
                                   bytes(request), buffer);
+            if (cancelled())
+                return std::unexpected(Error{Code::cancelled});
             if (!got)
                 return std::unexpected(got.error());
             if (*got > buffer.size() || *got < sizeof(USN))
                 return std::unexpected(Error{Code::malformed});
-            auto page = parse_enumeration(std::span{buffer}.first(*got));
+            auto page = parse_enumeration(std::span{buffer}.first(*got), cancel, context);
             if (!page)
                 return std::unexpected(page.error());
             int64_t next{};
@@ -201,6 +237,8 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
             if (next <= cursor)
                 return std::unexpected(Error{Code::no_progress});
             for (auto &record : page->records) {
+                if (cancelled())
+                    return std::unexpected(Error{Code::cancelled});
                 const auto reason = record.reason;
                 if (record.usn.value < cursor || record.usn.value >= next)
                     return std::unexpected(Error{Code::malformed});
@@ -222,7 +260,7 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
         }
         if (!rebuild) {
             auto updated = parents(candidate.view.snapshot, affected, root,
-                                   directories, candidate.view.volume);
+                                   directories, candidate.view.volume, cancel, context);
             if (updated)
                 candidate.view.snapshot = std::move(*updated);
             else if (updated.error().code == Code::unsupported)
@@ -231,7 +269,7 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
                 return std::unexpected(updated.error());
         }
         if (rebuild) {
-            auto fresh = enumerate(drive, io);
+            auto fresh = enumerate(drive, io, cancel, context);
             if (!fresh)
                 return std::unexpected(fresh.error());
             if (fresh->volume != saved.view.volume ||
@@ -248,6 +286,8 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
             candidate.view.journal.next.value = cursor;
         }
         auto after = query(io, handle.value);
+        if (cancelled())
+            return std::unexpected(Error{Code::cancelled});
         if (!after)
             return std::unexpected(after.error());
         if (!readable(*after, candidate.view.journal))

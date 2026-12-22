@@ -31,5 +31,6 @@ class WindowsIo final : public Io {
 };
 // Trusted local caller only. Reads existing journal state; never configures it.
 // The journal cursor is captured before enumeration for subsequent replay.
-std::expected<Inventory, Error> enumerate(wchar_t drive, Io &);
+std::expected<Inventory, Error> enumerate(wchar_t drive, Io &,
+                                         CancellationProbe = nullptr, void *context = nullptr);
 } // namespace ffssw::ntfs

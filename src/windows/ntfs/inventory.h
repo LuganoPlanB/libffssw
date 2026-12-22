@@ -17,12 +17,14 @@ struct DirectoryPage {
 struct DirectoryIo {
     virtual ~DirectoryIo() = default;
     virtual std::expected<FileIdentity, Error> identity(const std::wstring &) = 0;
-    virtual DirectoryPage list(const std::wstring &) = 0;
+    virtual std::expected<DirectoryPage, Error> list(const std::wstring &, CancellationProbe,
+                                                    void *context) = 0;
 };
 class WindowsDirectories final : public DirectoryIo {
   public:
     std::expected<FileIdentity, Error> identity(const std::wstring &) override;
-    DirectoryPage list(const std::wstring &) override;
+    std::expected<DirectoryPage, Error> list(const std::wstring &, CancellationProbe,
+                                             void *context) override;
 };
 struct VolumeSnapshot {
     std::shared_ptr<const Snapshot> snapshot;
