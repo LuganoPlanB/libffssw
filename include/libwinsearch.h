@@ -88,6 +88,23 @@ WINSEARCH_API winsearch_status winsearch_refresh(winsearch_index *, winsearch_sc
 WINSEARCH_API winsearch_status winsearch_rebuild(winsearch_index *, winsearch_scan_cancel, void *);
 WINSEARCH_API winsearch_status winsearch_get_generation(const winsearch_index *, winsearch_generation *);
 WINSEARCH_API winsearch_status winsearch_shutdown(winsearch_index *);
+/* Explicit persistence for trusted local volume indexes. checkpoint requires a
+ * FRESH generation and snapshots its cursor/coverage together. Caller supplies
+ * a private existing directory owned by the current process user, with only
+ * that user in its DACL. All ancestors and the file must be non-reparse local
+ * paths. Paths have explicit UTF-16 lengths, excluding NUL; embedded NUL fails.
+ * Restore validates a bounded (512 MiB input plus conservative working storage)
+ * checkpoint, live volume/journal and catches up before publishing FRESH.
+ * Missing/corrupt/incompatible/stale checkpoints cause a fresh inventory; rebuilt
+ * reports this fallback. Unsafe permissions fail with ACCESS_DENIED. No implicit
+ * save occurs. Oversized saves return INVALID_ARGUMENT before replacing bytes.
+ * Checksum detects corruption, not malicious authenticated input.
+ * OK/PARTIAL return *out; failures leave it NULL. Existing reader lifetime rules
+ * apply. Same-user concurrent cache path mutation is outside this trust boundary.
+ */
+WINSEARCH_API winsearch_status winsearch_checkpoint(const winsearch_index *, const uint16_t *path, size_t path_units);
+WINSEARCH_API winsearch_status winsearch_restore_volume(uint16_t drive, const uint16_t *path, size_t path_units,
+    winsearch_scan_cancel, void *context, winsearch_index **out, uint32_t *rebuilt);
 /* Synchronous scan under caller credentials. Absolute local drive paths only.
  * Reparse roots are rejected; reparse descendants are listed but never followed.
  * skipped counts omitted subtrees/entries or interrupted directory listings.

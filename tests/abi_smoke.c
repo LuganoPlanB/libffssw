@@ -16,5 +16,13 @@ int main(void)
     if (winsearch_get_abi_version(0) != WINSEARCH_INVALID_ARGUMENT) {
         return 3;
     }
+    {
+        winsearch_index *index = 0;
+        uint32_t rebuilt = 99;
+        if (winsearch_checkpoint(0, 0, 0) != WINSEARCH_INVALID_ARGUMENT ||
+            winsearch_restore_volume('D', 0, 0, 0, 0, &index, &rebuilt) != WINSEARCH_INVALID_ARGUMENT || index || rebuilt) {
+            return 4;
+        }
+    }
     return abi_smoke_cpp();
 }

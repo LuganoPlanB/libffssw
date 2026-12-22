@@ -78,3 +78,32 @@ before releasing the index, and do not reenter updates from cancel callbacks.
 
 Disposable-volume tests and the manually launched test broker are described in
 [`docs/ntfs-tests.md`](docs/ntfs-tests.md). The broker is separate from the DLL.
+
+Explicit NTFS checkpoints use `winsearch_checkpoint` on a fresh generation and
+`winsearch_restore_volume` at startup. Saving is opt-in. Supply an absolute local
+path inside an existing directory owned by the process user, with a protected
+DACL granting only that user access (for example `D:P(A;OICI;FA;;;<user SID>)`).
+The library rejects reparse ancestors, remote/mapped network drives and files
+with wider ACLs or multiple hard links. It never changes caller permissions.
+Do not share checkpoints: volume names can exceed ordinary directory visibility.
+
+The schema is fixed-width little-endian, with version, lengths, canonical name
+offsets, volume/journal IDs, cursor and a corruption checksum. Restore checks
+structure, component names, duplicate paths and a 512 MiB input plus conservative
+working-storage budget before replay. The checksum is not authentication.
+Temporary siblings receive private permissions; a flushed, closed file replaces
+the old checkpoint atomically. Failed writes leave the previous checkpoint intact. Oversized saves return
+`INVALID_ARGUMENT` before replacement.
+
+Restore catches up to a captured journal fence before returning a fresh index.
+Corruption, incompatible schema, identity mismatch or unavailable journal history
+cause a fresh inventory, reported through `rebuilt`. Unsafe permissions return
+`ACCESS_DENIED`. Coverage remains independent: `PARTIAL` and generation `skipped`
+still report unavailable metadata. Existing queries keep their pinned generation.
+A same-user process concurrently mutating cache paths is outside this trust model.
+
+Reproduce cache validation with `ctest --preset debug --output-on-failure -R cache`.
+The designated D: live fixture additionally requires the read-only test daemon.
+`out/build/release/Release/cache_restore.exe --bench` compares read/validation
+with construction of the frozen L4 1M seed-42 corpus; its elapsed values describe
+this process and do not establish cold disk-cache state or a speedup claim.
