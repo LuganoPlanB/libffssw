@@ -1,5 +1,98 @@
 # Reproducible workloads
 
+## Typing reuse decision (L9)
+
+Retain fresh paged serial queries. The bounded session prototype improves some
+completed prefix extensions, but does not establish a final-input first-page p95
+improvement beyond paired baseline variation on the frozen typing traces.
+
+Final-input first-page p95 in milliseconds (30 samples per cell):
+
+| Entries | Scenario | Scalar A / B | Reuse | Baseline p95 spread |
+| ---: | --- | ---: | ---: | ---: |
+| 100K | L4 complete | 7.269 / 6.749 | 10.248 | 0.520 |
+| 100K | plan complete | 5.360 / 6.108 | 6.201 | 0.748 |
+| 100K | L4 interrupted | 5.450 / 5.481 | 5.112 | 0.031 |
+| 100K | plan interrupted | 5.479 / 5.704 | 6.146 | 0.225 |
+| 1M | L4 complete | 161.664 / 167.004 | 164.097 | 5.340 |
+| 1M | plan complete | 148.262 / 146.445 | 147.716 | 1.817 |
+| 1M | L4 interrupted | 148.394 / 146.201 | 148.566 | 2.193 |
+| 1M | plan interrupted | 148.392 / 147.359 | 147.970 | 1.033 |
+
+There are useful isolated gains: the eligible plan `abc` step p95 improves from
+0.797/0.724 to 0.0585 ms at 100K and 1.645/1.518 to 0.1042 ms at 1M. Each size
+executes 120 eligible refinements. However, the final edit invalidates reuse;
+its 1M gains fall inside the A/B p95 spread, and 100K complete traces regress.
+The isolated 100K interrupted L4 improvement does not repeat at 1M. This does not
+justify retaining the session machinery for the specified end-to-end objective.
+
+Peak retained cache payload is 400,020 / 4,000,020 bytes at 100K / 1M. Process
+lifetime peak working set is 26,742,784 / 219,090,944 bytes; maximum private usage
+is 25,288,704 / 238,415,872 bytes. Maximum per-step p95 CPU is 15.625 / 171.875 ms;
+the CSV summary provides CPU and exhaustion p95 for every step and variant.
+Corpus builds take 51.348 / 938.816 ms; synthetic generation append/rebuild takes
+37.211 / 774.551 ms. These are one-time observations on the L4/L8 machine and
+MSVC Release configuration. The delivered 1M replay ran after builds/tests
+completed; an earlier overlapping run was excluded from these samples.
+
+The experiment uses the unchanged version-1 seed-42 100K/1M corpora and exact
+literal options. Scenario 0 replays the L4 trace `a, ar, arc, ar, ax`; scenario 1
+replays `a, ab, abc, ab, ax`. Scenarios 2/3 repeat these traces but cancel the
+first request after its first page and publish a new immutable snapshot before
+step 2. That generation appends `abc_arc_new`, making stale candidate reuse
+observable. Completed intermediate requests exercise eligible reuse; interrupted
+ones never finish merely to fill a cache. Pages contain 50 IDs. Each scenario
+warms up once and then runs 30 paired scalar-A / reuse / scalar-B trials.
+
+Each row measures from receiving that input through its first page and through
+exhaustion (or explicit cancellation). The final-input metric is step 4's
+`first_ms`; earlier query completion is deliberately excluded from that metric.
+First-page availability includes query/session setup and cache allocation. Total
+latency includes appending output IDs; scalar total also includes query release.
+All completed responses are compared as full ordered ID vectors with fresh scans
+outside timing; cancelled responses must equal their ordered prefix. Checksums
+are computed after comparison. This is a synchronous replay with explicit early
+retirement, not a model of arbitrary asynchronous input arrival times.
+
+The session budget is 4 MiB including allocated ID capacity and copied literal
+capacity plus NUL. The prototype preallocates an ID buffer bounded by the corpus
+size, compacts refinements in place, drops overflow lists and never reuses
+incomplete requests. Completed sessions hold a weak snapshot identity and cannot
+pin obsolete snapshots. Ordinary active-query matcher/snapshot ownership and
+constant object bookkeeping are outside the cache budget. Process memory fields
+include two generations, oracle vectors, output, runtime and lifetime peaks;
+they do not isolate cache allocation. CPU is process time with coarse Windows
+accounting. `build_ms` is the frozen corpus build; `refresh_ms` is the synthetic
+append/rebuild, not an NTFS update measurement. There is no additional persistent
+index or publication work after removing the prototype.
+
+Raw samples and nearest-rank per-step summaries live in
+`measurements/typing-100k.csv`, `typing-1m.csv` and `typing-summary.csv`. Generate
+the summary from the repository root with:
+
+```powershell
+python docs/measurements/summarize_typing.py > docs/measurements/typing-summary.csv
+```
+
+`measurements/typing-prototype.zip` contains `typing-prototype.patch` against
+`4b765c1dc0bd948e31b6e4309962a75a4c46c51c`. Apply it in a clean separate checkout
+at that base, then configure/build Release and reproduce with:
+
+```powershell
+./out/build/release/Release/winsearch_bench_typing.exe 100000 typing-100k.csv
+./out/build/release/Release/winsearch_bench_typing.exe 1000000 typing-1m.csv
+ctest --preset debug --output-on-failure --no-tests=error -R '^refine$'
+```
+
+Build Debug before the archived `refine` check. Its coverage includes cap eviction,
+oversized copied literals, Unicode halves/pairs, options, cancellation, incomplete
+pages, edits and obsolete-generation lifetime. The retained `typing_trace` CTest
+exercises the real C ABI on both traces and both match modes, a new generation
+with an inserted match, incomplete tiny pages and 100 rapid cancellations. There
+is no production reuse switch or session cache after this decision.
+
+## Frozen corpus
+
 Corpus version 1 uses seed 42 by default. `bench/corpus.cpp` generates synthetic
 basenames without private filenames, locale, system randomness, or filesystem
 input. Sizes are caller selected: 100,000 and 1,000,000 are frozen benchmark
