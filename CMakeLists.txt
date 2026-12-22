@@ -192,7 +192,8 @@ if(BUILD_TESTING)
     target_link_libraries(build_smoke PRIVATE ffssw)
     add_test(NAME build_smoke COMMAND build_smoke)
 
-    add_executable(abi_smoke tests/abi_smoke.c tests/abi_smoke_cpp.cpp)
+    add_executable(abi_smoke tests/abi_smoke.c tests/abi_smoke_cpp.cpp tests/abi/floor.c)
+    target_compile_features(abi_smoke PRIVATE c_std_11)
     target_link_libraries(abi_smoke PRIVATE ffssw)
     add_test(NAME abi_smoke COMMAND abi_smoke)
 endif()
@@ -217,7 +218,31 @@ install(FILES examples/package/CMakeLists.txt examples/package/version.c example
 install(FILES docs/abi-exports.txt DESTINATION ${CMAKE_INSTALL_DATADIR}/libffssw)
 set(FFSSW_PACKAGE_TEST_ROOT "$ENV{TEMP}" CACHE PATH "Parent for fresh private package test directories")
 if(BUILD_TESTING)
+    set(FFSSW_ABI_FLOOR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/out/github/v0.2.1"
+        CACHE PATH "Directory with the pinned v0.2.1 SDK ZIP archives")
+    set(FFSSW_ABI_STABLE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/out/github/latest"
+        CACHE PATH "Directory with the acquired previous stable SDK and receipt")
+    add_test(NAME abi_previous COMMAND ${CMAKE_COMMAND}
+        -DCONFIG=$<CONFIG> -DCANDIDATE=$<TARGET_FILE:ffssw>
+        -DGENERATOR=${CMAKE_GENERATOR} -DPLATFORM=${CMAKE_VS_PLATFORM_NAME}
+        -DGENERATOR_INSTANCE=${CMAKE_GENERATOR_INSTANCE}
+        -DGENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}
+        -DTEST_ROOT=${FFSSW_PACKAGE_TEST_ROOT} -DFLOOR_DIR=${FFSSW_ABI_FLOOR_DIR}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/abi_previous.cmake)
+    set_tests_properties(abi_previous PROPERTIES TIMEOUT 120)
+
     get_filename_component(linker_directory "${CMAKE_LINKER}" DIRECTORY)
+    find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    string(TOLOWER "${CMAKE_VS_PLATFORM_NAME}" abi_arch)
+    add_test(NAME abi_upgrade COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/abi/upgrade.py"
+        "--cmake=${CMAKE_COMMAND}" "--generator=${CMAKE_GENERATOR}"
+        "--generator-instance=${CMAKE_GENERATOR_INSTANCE}" "--generator-toolset=${CMAKE_GENERATOR_TOOLSET}"
+        "--config=$<CONFIG>" "--arch=${abi_arch}" "--dumpbin=${linker_directory}/dumpbin.exe"
+        "--include=${CMAKE_CURRENT_SOURCE_DIR}/include" "--dll=$<TARGET_FILE:ffssw>"
+        "--manifest=${CMAKE_CURRENT_SOURCE_DIR}/docs/abi-exports.txt"
+        "--sdk-directory=${FFSSW_ABI_STABLE_DIR}" "--test-root=${FFSSW_PACKAGE_TEST_ROOT}")
+    set_tests_properties(abi_upgrade PROPERTIES TIMEOUT 120)
+
     add_test(NAME package_consumer COMMAND ${CMAKE_COMMAND}
         -DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR} -DCONFIG=$<CONFIG>
         -DGENERATOR=${CMAKE_GENERATOR}

@@ -35,7 +35,14 @@ Open Developer PowerShell in the repository root. To match a tagged
 release, check out that tag and append its numeric version to the configure
 command, for example `-DFFSSW_VERSION=0.1.0`.
 
+The test presets require Python 3.8 or later and two reference SDKs. Acquire
+the pinned ABI 1 SDK and the latest stable SDK before running the tests.
+The first command uses `curl` from your PATH. Both downloads come from GitHub.
+The tests use the downloaded archives offline.
+
 ```powershell
+cmake "-DFLOOR_DIR=out/github/v0.2.1" "-DPLATFORM=x64" -P tests/abi/floor_sdk.cmake
+python tests/abi/acquire_stable.py --arch x64
 cmake --preset release
 cmake --build --preset release
 ctest --preset release --output-on-failure --no-tests=error
@@ -49,7 +56,8 @@ The example above builds for x64. Choose the same preset for all three commands.
 | Windows x64 | `debug` | `release` |
 | Windows ARM64 | `debug-arm64` | `release-arm64` |
 
-For ARM64, install the ARM64 C++ tools and run the tests on an ARM64 machine.
+For ARM64, install the ARM64 C++ tools, use `arm64` in both SDK acquisition
+commands and run the tests on an ARM64 machine.
 The build directory follows the preset name. To choose a particular IDE,
 add `-G "Visual Studio 17 2022"` or `-G "Visual Studio 18 2026"` when you
 configure a fresh build directory. Use `-T v143` to select the VS 2022
