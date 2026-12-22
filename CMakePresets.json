@@ -14,8 +14,8 @@
       "inherits": "debug",
       "binaryDir": "${sourceDir}/out/build/${presetName}"
     },
-    { "name": "debug-arm64", "inherits": "debug", "architecture": "ARM64" },
-    { "name": "release-arm64", "inherits": "release", "architecture": "ARM64" }
+    { "name": "debug-arm64", "inherits": "debug", "generator": "Visual Studio 18 2026", "architecture": "ARM64" },
+    { "name": "release-arm64", "inherits": "release", "generator": "Visual Studio 18 2026", "architecture": "ARM64" }
   ],
   "buildPresets": [
     { "name": "debug", "configurePreset": "debug", "configuration": "Debug" },

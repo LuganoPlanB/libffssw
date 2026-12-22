@@ -24,7 +24,7 @@ shows the functions you can call.
 
 ## Build from source
 
-Install Visual Studio 2022 with the C++ tools, a Windows SDK and CMake 3.25 or later.
+Use Visual Studio 2022 with CMake 3.25+ for x64 or Visual Studio 2026 with CMake 4.2+ for ARM64.
 
 Open Developer PowerShell in the repository root. To match a tagged
 release, check out that tag and append its numeric version to the configure

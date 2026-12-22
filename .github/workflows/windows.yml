@@ -25,7 +25,7 @@ jobs:
             runner: windows-2022
             suffix: ''
           - arch: arm64
-            runner: windows-11-arm
+            runner: windows-11-vs2026-arm
             suffix: -arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
