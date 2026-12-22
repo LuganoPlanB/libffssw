@@ -15,7 +15,7 @@ It compares path and full object identity sets. A passing fixture comparison
 does not imply complete visibility of protected volume metadata; the output
 reports those coverage issues separately. Never designate a system drive.
 
-The test-only `ntfs_test_daemon` is a standalone static CRT executable with
+The test-only [ntfs_test_daemon](https://github.com/LuganoPlanB/libffssw/blob/main/tests/ntfs_test_daemon.cpp) is a standalone static CRT executable with
 only Windows system DLL dependencies. A user may manually launch one copy in
 an administrator shell when direct USN access is denied to the test process:
 

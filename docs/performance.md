@@ -1,5 +1,30 @@
 # Reproducible workloads
 
+See the [benchmark harness](https://github.com/LuganoPlanB/libffssw/blob/main/bench/main.cpp), [trigram experiment](https://github.com/LuganoPlanB/libffssw/blob/main/bench/trigram.cpp) and [published measurements](https://github.com/LuganoPlanB/libffssw/tree/main/docs/measurements).
+Run the commands below from a full clone of the [main branch](https://github.com/LuganoPlanB/libffssw/tree/main).
+
+### Replaying archived experiments
+
+Download the linked ZIP for the experiment or use the copy from `main`.
+Each patch applies to the parent of the commit that first added its archive.
+In a clean clone, set `$experiment` to `typing`, `parallel` or `simd`.
+
+```powershell
+$experiment = "typing"
+$archive = "docs/measurements/$experiment-prototype.zip"
+$added = git log -1 --diff-filter=A --format=%H -- $archive
+if (!$added) { throw "Fetch full history first" }
+$work = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+Expand-Archive $archive -DestinationPath $work
+git worktree add --detach "$work/src" "$added^"
+Set-Location "$work/src"
+git apply "../$experiment-prototype.patch"
+cmake --preset release
+cmake --build --preset release
+```
+
+Run the matching commands below from that worktree.
+
 ## Typing reuse decision (L9)
 
 Retain fresh paged serial queries. The bounded session prototype improves some
@@ -67,16 +92,16 @@ append/rebuild, not an NTFS update measurement. There is no additional persisten
 index or publication work after removing the prototype.
 
 Raw samples and nearest-rank per-step summaries live in
-`measurements/typing-100k.csv`, `typing-1m.csv` and `typing-summary.csv`. Generate
+[typing-100k.csv](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/typing-100k.csv), [typing-1m.csv](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/typing-1m.csv) and [typing-summary.csv](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/typing-summary.csv). Generate
 the summary from the repository root with:
+
+[Summary script](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/summarize_typing.py)
 
 ```powershell
 python docs/measurements/summarize_typing.py > docs/measurements/typing-summary.csv
 ```
 
-`measurements/typing-prototype.zip` contains `typing-prototype.patch` against
-`4b765c1dc0bd948e31b6e4309962a75a4c46c51c`. Apply it in a clean separate checkout
-at that base, then configure/build Release and reproduce with:
+Use [typing-prototype.zip](https://github.com/LuganoPlanB/libffssw/raw/main/docs/measurements/typing-prototype.zip) with the archived experiment instructions above. Build Debug as well for the refine test.
 
 ```powershell
 ./out/build/release/Release/winsearch_bench_typing.exe 100000 typing-100k.csv
@@ -93,7 +118,7 @@ is no production reuse switch or session cache after this decision.
 
 ## Frozen corpus
 
-Corpus version 1 uses seed 42 by default. `bench/corpus.cpp` generates synthetic
+Corpus version 1 uses seed 42 by default. [bench/corpus.cpp](https://github.com/LuganoPlanB/libffssw/blob/main/bench/corpus.cpp) generates synthetic
 basenames without private filenames, locale, system randomness, or filesystem
 input. Sizes are caller selected: 100,000 and 1,000,000 are frozen benchmark
 sizes; 10,000,000 is optional. Counts exclude the synthetic root.
@@ -132,12 +157,14 @@ Run after building with `ctest --preset debug --output-on-failure --no-tests=err
 
 ## Paged scalar baseline
 
+Published runs include [baseline 1](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/baseline-1.csv) and [baseline 2](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/baseline-2.csv).
+
 Build with `cmake --preset release` and `cmake --build --preset release`.
 From the repository run twice, using distinct output and nonexistent fixture paths:
 
 ```powershell
-./out/build/release/Release/ffssw_bench.exe --entries 1000000 --seed 42 --runs 30 --output docs/measurements/baseline-1.csv --fixture ../tmp/task-W4MyWB/ingestion-1
-./out/build/release/Release/ffssw_bench.exe --entries 1000000 --seed 42 --runs 30 --output docs/measurements/baseline-2.csv --fixture ../tmp/task-W4MyWB/ingestion-2
+./out/build/release/Release/ffssw_bench.exe --entries 1000000 --seed 42 --runs 30 --output docs/measurements/baseline-1.csv --fixture out/ingestion-1
+./out/build/release/Release/ffssw_bench.exe --entries 1000000 --seed 42 --runs 30 --output docs/measurements/baseline-2.csv --fixture out/ingestion-2
 ```
 
 The harness links the actual C ABI implementation and uses `ffssw_query_next`
@@ -174,7 +201,7 @@ fresh ingestion with uncontrolled OS cache state, not cold disk-cache latency.
 
 CSV files preserve raw samples; adjacent text files retain nearest-rank p50/p95
 (sorted rank `ceil(p*n)`), min/max total latency, build costs, and ingestion.
-Machine and build details are in `measurements/machine.json`. Measurements are
+Machine and build details are in [machine.json](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/machine.json). Measurements are
 local observations, with no speedup or general hardware claim. `bench_baseline`
 runs a small end-to-end harness/ingestion check in both correctness presets.
 
@@ -225,7 +252,7 @@ cannot distinguish these workloads. A workload classifier or shared worker pool
 would be a separate experiment; neither is introduced here.
 
 The experiment used the unchanged L4 corpus, seed 42, seven term classes and page
-capacity 50 on the machine described in `measurements/machine.json`, in Release
+capacity 50 on the machine described in [machine.json](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/machine.json), in Release
 with the same compiler and flags. Requested worker counts were 2 and the hardware
 cap of 8. The baseline uses the actual C ABI serial cursor (one reader, zero
 background workers). Concurrency is one or two independently paged cursors; raw
@@ -246,9 +273,11 @@ serial cursor competing with a parallel one. The min/max columns describe a
 batch, not the simultaneous sum. This asymmetry and first-page sensitivity argue
 against enabling the prototype.
 
-Raw samples: `measurements/parallel-100k.csv` and `parallel-1m.csv` (1,680 rows
-each). `parallel-summary.csv` has nearest-rank p50/p95, baseline min/max spread,
+Raw samples: [parallel-100k.csv](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/parallel-100k.csv) and [parallel-1m.csv](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/parallel-1m.csv) (1,680 rows
+each). [parallel-summary.csv](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/parallel-summary.csv) has nearest-rank p50/p95, baseline min/max spread,
 CPU, memory and actual worker ranges for every class and concurrency. Recompute:
+
+[Summary script](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/summarize_parallel.py)
 
 ```powershell
 python docs/measurements/summarize_parallel.py > docs/measurements/parallel-summary.csv
@@ -265,10 +294,7 @@ immutable generation, and all extra state exists only for a cursor lifetime.
 `build_ms` records unchanged corpus generation/validation/sort costs. NTFS update
 performance was not remeasured; removal leaves that implementation unchanged.
 
-The complete tested prototype, benchmark and deterministic concurrency tests are
-preserved as `measurements/parallel-prototype.zip` (containing `parallel-prototype.patch`) against base
-`051d2abe6d356fe9c3a15df173c80123d77fe3cf`. To reproduce, use a separate clean checkout
-at that base, extract the ZIP, apply the patch with `git apply`, configure/build Release, then run:
+Use [parallel-prototype.zip](https://github.com/LuganoPlanB/libffssw/raw/main/docs/measurements/parallel-prototype.zip) with the archived experiment instructions above. The archive includes the benchmark and concurrency tests.
 
 ```powershell
 ./out/build/release/Release/winsearch_bench_parallel.exe 100000 parallel-100k.csv
@@ -359,15 +385,15 @@ isolates scan behavior; timings exclude public C ABI overhead, query constructio
 cancellation and consumer delays. Baselines and variant use the same loop. These
 limits strengthen the removal decision because even the isolated filter regresses.
 Raw samples and nearest-rank p95/min/max/CPU/memory summaries are in
-`measurements/simd-{100k,1m,summary}.csv`. Regenerate the summary with:
+[simd-100k.csv](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/simd-100k.csv), [simd-1m.csv](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/simd-1m.csv), [simd-summary.csv](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/simd-summary.csv). Regenerate the summary with:
+
+[Summary script](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/summarize_simd.py)
 
 ```powershell
 python docs/measurements/summarize_simd.py > docs/measurements/simd-summary.csv
 ```
 
-To reproduce the discarded experiment, extract `measurements/simd-prototype.zip`
-and apply its `simd-prototype.patch` to a separate clean checkout at
-`ae23b649c0a42954c1a907d2b809fcbabc09c7f7`. Configure and build Release, then run:
+Use [simd-prototype.zip](https://github.com/LuganoPlanB/libffssw/raw/main/docs/measurements/simd-prototype.zip) with the archived experiment instructions above.
 
 ```powershell
 ctest --preset release --output-on-failure --no-tests=error -R simd_diff
@@ -426,9 +452,9 @@ page regresses substantially. Short and insensitive fallback retain scalar
 exhaustion but eager collection delays the first page. At 1M absent/rare CPU
 p95 was 0 ms at accounting resolution versus 140.625–156.250 ms baseline;
 `000` CPU p95 was 171.875 ms versus 187.500 ms. Raw samples and all category
-min/max/p95/CPU/memory values are in `measurements/trigram-{100k,1m,summary}.csv`.
+min/max/p95/CPU/memory values are in [trigram-100k.csv](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/trigram-100k.csv), [trigram-1m.csv](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/trigram-1m.csv), [trigram-summary.csv](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/trigram-summary.csv).
 
-The cost observations in `measurements/trigram-costs.csv` are single builds,
+The cost observations in [trigram-costs.csv](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/trigram-costs.csv) are single builds,
 not 30-run build distributions. At 100K / 1M, index construction took
 242.389 / 2803.790 ms and retained posting/list capacity was
 9,443,520 / 95,855,880 bytes (94.44 / 95.86 extra bytes per entry, excluding
@@ -459,6 +485,8 @@ catalogues with repeated selective queries, and rejects automatic production
 indexing or dispatch. No production snapshot/update overhead was added.
 
 Reproduce from the source tree with the existing VS17 environment:
+
+[Trigram summary script](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/summarize_trigram.py)
 
 ```powershell
 cmake --preset release

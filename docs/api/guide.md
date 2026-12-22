@@ -8,7 +8,7 @@
 
 ## Start with two handles
 
-An @ref ffssw_index holds the searchable snapshot. An @ref ffssw_query holds your place in the results.
+The [public header](https://github.com/LuganoPlanB/libffssw/blob/main/include/libffssw.h) defines two opaque handles. An @ref ffssw_index holds the searchable snapshot. An @ref ffssw_query holds your place in the results.
 Once you create the query, you can release the index or keep it for another search.
 
 1. **Scan** with @ref ffssw_open_folder. Both @ref FFSSW_OK and @ref FFSSW_PARTIAL give you an owned index. Report the skipped count if coverage is incomplete.
@@ -36,7 +36,7 @@ The example searches the public headers and prints relative paths.
 .\out\build\release\Release\ffssw_find.exe "$PWD\include" ".h"
 ~~~
 
-The following code comes from the compiled example. The first path call measures
+The following code comes from the compiled [C example](https://github.com/LuganoPlanB/libffssw/blob/main/examples/find.c). The first path call measures
 the buffer in UTF-16 units **including** the terminator. Input lengths **exclude** it.
 
 @snippet find.c search

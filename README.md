@@ -4,16 +4,19 @@
 
 Copyright (C) 2026-2027 Denis Roio, Plan-B foundation
 
-Licensed under GPL-3.0-or-later; see LICENSE and NOTICE. Local installation and
-release-candidate validation are described in [docs/release.md](docs/release.md).
+Licensed under GPL-3.0-or-later; see [LICENSE](https://github.com/LuganoPlanB/libffssw/blob/main/LICENSE) and [NOTICE](https://github.com/LuganoPlanB/libffssw/blob/main/NOTICE). Local installation and
+release-candidate validation are described in [docs/release.md](https://github.com/LuganoPlanB/libffssw/blob/main/docs/release.md).
 
 ## API documentation
 
 [Read the API guide and reference](https://luganoplanb.github.io/libffssw/).
 Start with `ffssw_open_folder`, create a query, then read pages of IDs and
-copy the paths you need. See [the complete C example](examples/find.c).
+copy the paths you need. See [the complete C example](https://github.com/LuganoPlanB/libffssw/blob/main/examples/find.c).
 
-For an offline copy, run `python docs/api/build.py` from the source checkout
+See the [benchmark guide](https://github.com/LuganoPlanB/libffssw/blob/main/docs/performance.md) for measurements and reproduction commands.
+
+For an offline copy of the API site, use the [documentation builder](https://github.com/LuganoPlanB/libffssw/blob/main/docs/api/build.py).
+To do so, run `python docs/api/build.py` from the source checkout
 with Python 3 and Doxygen 1.17.0 on PATH. Open `out/docs/html/index.html`.
 The site uses the [Lugano Plan B branding kit](https://plan-b.foundation/branding/)
 and its [original white logo](https://plan-b.foundation/branding/assets/logos/lugano_planb_2026_logo_wide_white.svg).
@@ -56,7 +59,7 @@ contribute to this count. Access failures and concurrent deletions can also
 make a scan incomplete. A live traversal is not a security sandbox: concurrent
 renames or replacements can alter the tree during scanning.
 
-See `include/libffssw.h` for ownership, explicit UTF-16 lengths, cancellation
+See [include/libffssw.h](https://github.com/LuganoPlanB/libffssw/blob/main/include/libffssw.h) for ownership, explicit UTF-16 lengths, cancellation
 and concurrency rules. Snapshots and IDs belong to one generation; queries pin
 their snapshot even after the index handle is released. The current directory
 provider does not watch for subsequent filesystem changes.
@@ -92,7 +95,7 @@ waits for the writer; pinned queries remain usable. Join concurrent callers
 before releasing the index, and do not reenter updates from cancel callbacks.
 
 Disposable-volume tests and the manually launched test broker are described in
-[`docs/ntfs-tests.md`](docs/ntfs-tests.md). The broker is separate from the DLL.
+[`docs/ntfs-tests.md`](https://github.com/LuganoPlanB/libffssw/blob/main/docs/ntfs-tests.md). The broker is separate from the DLL.
 
 Explicit NTFS checkpoints use `ffssw_checkpoint` on a fresh generation and
 `ffssw_restore_volume` at startup. Saving is opt-in. Supply an absolute local
