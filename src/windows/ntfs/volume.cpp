@@ -41,11 +41,6 @@ std::expected<size_t, Error> WindowsIo::control(HANDLE h, DWORD code, std::span<
         return std::unexpected(Error{Code::malformed});
     return bytes;
 }
-struct Handle {
-    Io &io;
-    HANDLE value;
-    ~Handle() { io.close(value); }
-};
 template <class T> static auto bytes(T &v) { return std::as_writable_bytes(std::span{&v, 1}); }
 std::expected<Inventory, Error> enumerate(wchar_t drive, Io &io, CancellationProbe cancel,
                                          void *context) {
@@ -59,11 +54,11 @@ std::expected<Inventory, Error> enumerate(wchar_t drive, Io &io, CancellationPro
     auto opened = io.open(drive);
     if (!opened)
         return std::unexpected(opened.error());
-    Handle handle{io, *opened};
+    VolumeHandle handle{windows::nullable_handle(*opened), CloseVolume{&io}};
     if (cancelled())
         return std::unexpected(Error{Code::cancelled});
     NTFS_VOLUME_DATA_BUFFER volume{};
-    auto got = io.control(handle.value, FSCTL_GET_NTFS_VOLUME_DATA, {}, bytes(volume));
+    auto got = io.control(handle.get(), FSCTL_GET_NTFS_VOLUME_DATA, {}, bytes(volume));
     if (cancelled())
         return std::unexpected(Error{Code::cancelled});
     if (!got)
@@ -71,7 +66,7 @@ std::expected<Inventory, Error> enumerate(wchar_t drive, Io &io, CancellationPro
     if (*got != sizeof(volume))
         return std::unexpected(Error{Code::malformed});
     USN_JOURNAL_DATA_V0 journal{};
-    got = io.control(handle.value, FSCTL_QUERY_USN_JOURNAL, {}, bytes(journal));
+    got = io.control(handle.get(), FSCTL_QUERY_USN_JOURNAL, {}, bytes(journal));
     if (!got)
         return std::unexpected(got.error());
     if (*got != sizeof(journal) || journal.NextUsn < 0 || journal.FirstUsn > journal.NextUsn)
@@ -88,7 +83,7 @@ std::expected<Inventory, Error> enumerate(wchar_t drive, Io &io, CancellationPro
     for (;;) {
         if (cancelled())
             return std::unexpected(Error{Code::cancelled});
-        got = io.control(handle.value, FSCTL_ENUM_USN_DATA, bytes(request), buffer);
+        got = io.control(handle.get(), FSCTL_ENUM_USN_DATA, bytes(request), buffer);
         if (cancelled())
             return std::unexpected(Error{Code::cancelled});
         if (!got) {

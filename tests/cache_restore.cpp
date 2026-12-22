@@ -1,4 +1,5 @@
 #include "support/journal_fixture.h"
+#include "support/cache_directory.h"
 #include "cache/restore.h"
 #include "windows/ntfs/publication.h"
 
@@ -11,39 +12,6 @@ using Clock = std::chrono::steady_clock;
 static double ms(Clock::time_point a, Clock::time_point b) {
     return std::chrono::duration<double, std::milli>(b - a).count();
 }
-struct PrivateDir {
-    fs::path path;
-    PrivateDir() {
-        HANDLE token{};
-        DWORD size{};
-        CHECK(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token));
-        GetTokenInformation(token, TokenUser, nullptr, 0, &size);
-        std::vector<std::byte> data(size);
-        bool ok = GetTokenInformation(token, TokenUser, data.data(), size,
-                                      &size) != 0;
-        CloseHandle(token);
-        CHECK(ok);
-        LPWSTR sid{};
-        CHECK(ConvertSidToStringSidW(
-            reinterpret_cast<TOKEN_USER *>(data.data())->User.Sid, &sid));
-        // Elevated tokens may default to a group owner. Require the process user.
-        std::wstring sddl = L"O:" + std::wstring(sid) + L"D:P(A;OICI;FA;;;" + sid + L")";
-        LocalFree(sid);
-        PSECURITY_DESCRIPTOR sd{};
-        CHECK(ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            sddl.c_str(), SDDL_REVISION_1, &sd, nullptr));
-        SECURITY_ATTRIBUTES sa{sizeof(sa), sd, FALSE};
-        path = fs::current_path() /
-               (L"cache-restore-" + std::to_wstring(GetCurrentProcessId()));
-        bool made = CreateDirectoryW(path.c_str(), &sa) != 0;
-        LocalFree(sd);
-        CHECK(made);
-    }
-    ~PrivateDir() {
-        std::error_code ec;
-        fs::remove_all(path, ec);
-    }
-};
 static void seal(std::vector<std::byte> &bytes) {
     std::fill(bytes.begin() + 72, bytes.begin() + 80, std::byte{});
     uint64_t hash = 14695981039346656037ull;
@@ -141,7 +109,7 @@ static void synthetic() {
     CHECK(cache::restore(L'D', future, fixture, fixture)->rebuilt);
     CHECK(!cache::restore(L'D', bytes, fixture, fixture,
                           [](void *) { return 1; }));
-    PrivateDir dir;
+    test::PrivateCacheDirectory dir{L"cache-restore-"};
     auto path = dir.path / L"snapshot";
     CHECK(cache::write(path, bytes));
     auto readback = cache::read(path);
@@ -195,7 +163,7 @@ paths(const Snapshot &snapshot) {
     return result;
 }
 static int benchmark() {
-    PrivateDir dir;
+    test::PrivateCacheDirectory dir{L"cache-restore-"};
     auto file = dir.path / L"l4.snapshot";
     auto a = Clock::now();
     auto corpus = bench::make_corpus(1000000, 42);
@@ -248,7 +216,7 @@ static int live() {
     CHECK(caught);
     auto index = make_live_index(L'D', caught->view, io, dirs);
     index->generation.state = FFSSW_GENERATION_FRESH;
-    PrivateDir dir;
+    test::PrivateCacheDirectory dir{L"cache-restore-"};
     auto file = dir.path / L"snapshot";
     auto u = file.u16string();
     CHECK(ffssw_checkpoint(index.get(),

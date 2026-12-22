@@ -1,8 +1,7 @@
 #include "folder.h"
 #include "core/handles.h"
 #define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
+#include "resources.h"
 #include <algorithm>
 #include <new>
 
@@ -12,13 +11,6 @@ bool stopped(ffssw_scan_cancel cancel, void* context) { return cancel && cancel(
 std::wstring child_path(const std::wstring& parent, std::wstring_view name) {
     return parent + (parent.back() == L'\\' ? L"" : L"\\") + std::wstring(name);
 }
-struct FindHandle {
-    HANDLE value;
-    ~FindHandle() { if (value != INVALID_HANDLE_VALUE) FindClose(value); }
-    FindHandle(const FindHandle&) = delete;
-    FindHandle& operator=(const FindHandle&) = delete;
-    explicit FindHandle(HANDLE h) : value(h) {}
-};
 struct NativeSource final : Source {
     Listing list(const std::wstring& path, ffssw_scan_cancel cancel, void* context) override {
         Listing result;
@@ -28,8 +20,8 @@ struct NativeSource final : Source {
             (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) { result.failed = true; return result; }
         WIN32_FIND_DATAW data{};
         const auto pattern = child_path(path, L"*");
-        FindHandle handle(FindFirstFileW(pattern.c_str(), &data));
-        if (handle.value == INVALID_HANDLE_VALUE) {
+        auto handle = windows::own_search(FindFirstFileW(pattern.c_str(), &data));
+        if (!handle) {
             result.failed = GetLastError() != ERROR_FILE_NOT_FOUND;
             return result;
         }
@@ -43,19 +35,21 @@ struct NativeSource final : Source {
                 item.reparse = (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
                 // Open the entry itself, never a reparse target, to preserve hard-link identity.
                 const auto entry_path = child_path(path, name);
-                HANDLE file = CreateFileW(entry_path.c_str(), 0,
-                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
                 BY_HANDLE_FILE_INFORMATION info{};
-                const bool valid = file != INVALID_HANDLE_VALUE && GetFileInformationByHandle(file, &info);
-                if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+                bool valid;
+                {
+                    auto file = windows::own_file(CreateFileW(entry_path.c_str(), 0,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+                    valid = file && GetFileInformationByHandle(file.get(), &info);
+                }
                 if (valid) {
                     item.identity = {info.dwVolumeSerialNumber,
                         (uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow, 0};
                     result.items.push_back(std::move(item));
                 } else ++result.skipped;
             }
-            if (!FindNextFileW(handle.value, &data)) {
+            if (!FindNextFileW(handle.get(), &data)) {
                 if (GetLastError() != ERROR_NO_MORE_FILES) result.failed = true;
                 return result;
             }

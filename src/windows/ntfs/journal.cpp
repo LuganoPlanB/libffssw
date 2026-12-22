@@ -9,11 +9,6 @@ namespace {
 template <class T> auto bytes(T &v) {
     return std::as_writable_bytes(std::span{&v, 1});
 }
-struct Handle {
-    Io &io;
-    HANDLE value;
-    ~Handle() { io.close(value); }
-};
 std::expected<JournalState, Error> query(Io &io, HANDLE handle) {
     USN_JOURNAL_DATA_V0 data{};
     auto got = io.control(handle, FSCTL_QUERY_USN_JOURNAL, {}, bytes(data));
@@ -194,7 +189,7 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
     auto opened = io.open(drive);
     if (!opened)
         return std::unexpected(opened.error());
-    Handle handle{io, *opened};
+    VolumeHandle handle{windows::nullable_handle(*opened), CloseVolume{&io}};
     ReplayState candidate = saved;
     std::wstring root = L"\\\\?\\";
     root += drive;
@@ -203,7 +198,7 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
     for (unsigned pass = 0; pass < 32; ++pass) {
         if (cancelled())
             return std::unexpected(Error{Code::cancelled});
-        auto fence = query(io, handle.value);
+        auto fence = query(io, handle.get());
         if (cancelled())
             return std::unexpected(Error{Code::cancelled});
         if (!fence)
@@ -221,7 +216,7 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
             request.StartUsn = cursor;
             request.ReasonMask = MAXDWORD;
             request.UsnJournalID = fence->id;
-            auto got = io.control(handle.value, FSCTL_READ_USN_JOURNAL,
+            auto got = io.control(handle.get(), FSCTL_READ_USN_JOURNAL,
                                   bytes(request), buffer);
             if (cancelled())
                 return std::unexpected(Error{Code::cancelled});
@@ -285,7 +280,7 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
             candidate.view.journal = *fence;
             candidate.view.journal.next.value = cursor;
         }
-        auto after = query(io, handle.value);
+        auto after = query(io, handle.get());
         if (cancelled())
             return std::unexpected(Error{Code::cancelled});
         if (!after)
