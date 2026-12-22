@@ -1,5 +1,6 @@
 #include "inventory.h"
 #include "core/handles.h"
+#include "publication.h"
 #include <cstring>
 #include <map>
 #include <set>
@@ -22,7 +23,8 @@ struct FindHandle {
 };
 bool valid_name(std::u16string_view name) {
     return !name.empty() && name != u"." && name != u".." &&
-           name.find_first_of(u"\\/:") == name.npos && name.find(u'\0') == name.npos;
+           name.find_first_of(u"\\/:") == name.npos &&
+           name.find(u'\0') == name.npos;
 }
 std::wstring child(const std::wstring &path, std::u16string_view name) {
     std::wstring result = path;
@@ -33,14 +35,17 @@ std::wstring child(const std::wstring &path, std::u16string_view name) {
     return result;
 }
 } // namespace
-std::expected<FileIdentity, Error> WindowsDirectories::identity(const std::wstring &path) {
+std::expected<FileIdentity, Error>
+WindowsDirectories::identity(const std::wstring &path) {
     FileHandle handle{CreateFileW(
-        path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
+        path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
     if (handle.value == INVALID_HANDLE_VALUE)
         return std::unexpected(Error{Code::io, GetLastError()});
     FILE_ID_INFO info{};
-    if (!GetFileInformationByHandleEx(handle.value, FileIdInfo, &info, sizeof(info)))
+    if (!GetFileInformationByHandleEx(handle.value, FileIdInfo, &info,
+                                      sizeof(info)))
         return std::unexpected(Error{Code::io, GetLastError()});
     FileIdentity id{info.VolumeSerialNumber};
     std::memcpy(&id.low, info.FileId.Identifier, 8);
@@ -50,7 +55,8 @@ std::expected<FileIdentity, Error> WindowsDirectories::identity(const std::wstri
 DirectoryPage WindowsDirectories::list(const std::wstring &path) {
     DirectoryPage page;
     auto attributes = GetFileAttributesW(path.c_str());
-    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
+    if (attributes == INVALID_FILE_ATTRIBUTES ||
+        !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
         (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
         page.failed = true;
         return page;
@@ -71,8 +77,10 @@ DirectoryPage WindowsDirectories::list(const std::wstring &path) {
             auto id = identity(child(path, units));
             if (id)
                 page.entries.push_back(
-                    {std::move(units), *id, (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0,
-                     (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0});
+                    {std::move(units), *id,
+                     (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0,
+                     (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) !=
+                         0});
             else
                 ++page.skipped;
         }
@@ -83,15 +91,18 @@ DirectoryPage WindowsDirectories::list(const std::wstring &path) {
     }
     return page;
 }
-std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root, Inventory inventory,
+std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root,
+                                               Inventory inventory,
                                                DirectoryIo &directories,
-                                               winsearch_scan_cancel cancel, void *context) {
+                                               winsearch_scan_cancel cancel,
+                                               void *context) {
     auto root_identity = directories.identity(root);
     if (!root_identity)
         return std::unexpected(root_identity.error());
     if (root_identity->volume != inventory.volume || root_identity->high)
         return std::unexpected(Error{Code::malformed});
-    // Full references retain NTFS sequence numbers. No truncation to MFT slot numbers.
+    // Full references retain NTFS sequence numbers. No truncation to MFT slot
+    // numbers.
     std::map<uint64_t, const Record *> objects;
     for (const auto &record : inventory.records) {
         if (!objects.emplace(record.file, &record).second)
@@ -100,8 +111,9 @@ std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root, Invento
     VolumeSnapshot output;
     output.journal = inventory.journal;
     output.volume = inventory.volume;
-    // Second pass resolves primary names only after every full parent reference exists.
-    // Directory evidence below both checks these paths and supplies additional hard links.
+    // Second pass resolves primary names only after every full parent reference
+    // exists. Directory evidence below both checks these paths and supplies
+    // additional hard links.
     std::set<uint64_t> primary{root_identity->low};
     std::set<uint64_t> unresolved;
     for (const auto &[id, record] : objects) {
@@ -150,8 +162,8 @@ std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root, Invento
         for (const auto &item : page.entries) {
             if (!valid_name(item.name) || !names.insert(item.name).second)
                 return std::unexpected(Error{Code::malformed});
-            if (item.identity.volume != inventory.volume || item.identity.high ||
-                !objects.contains(item.identity.low)) {
+            if (item.identity.volume != inventory.volume ||
+                item.identity.high || !objects.contains(item.identity.low)) {
                 ++output.skipped;
                 continue;
             }
@@ -165,7 +177,8 @@ std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root, Invento
                 if (item.reparse || !visited.insert(item.identity.low).second)
                     ++output.skipped;
                 else
-                    pending.push_back({child(current.path, item.name), *id, item.identity.low});
+                    pending.push_back({child(current.path, item.name), *id,
+                                       item.identity.low});
             }
         }
     }
@@ -178,8 +191,10 @@ std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root, Invento
     output.snapshot = std::make_shared<const Snapshot>(std::move(*snapshot));
     return output;
 }
-std::expected<VolumeSnapshot, Error> open_volume(wchar_t drive, Io &io, DirectoryIo &directories,
-                                                 winsearch_scan_cancel cancel, void *context) {
+std::expected<VolumeSnapshot, Error> open_volume(wchar_t drive, Io &io,
+                                                 DirectoryIo &directories,
+                                                 winsearch_scan_cancel cancel,
+                                                 void *context) {
     if (drive >= L'a' && drive <= L'z')
         drive -= L'a' - L'A';
     auto inventory = enumerate(drive, io);
@@ -191,10 +206,10 @@ std::expected<VolumeSnapshot, Error> open_volume(wchar_t drive, Io &io, Director
     return reconcile(root, std::move(*inventory), directories, cancel, context);
 }
 } // namespace winsearch::ntfs
-extern "C" winsearch_status winsearch_open_volume(uint16_t drive, winsearch_scan_cancel cancel,
-                                                  void *context, winsearch_index **out,
-                                                  uint64_t *skipped,
-                                                  winsearch_volume_cursor *cursor) {
+extern "C" winsearch_status
+winsearch_open_volume(uint16_t drive, winsearch_scan_cancel cancel,
+                      void *context, winsearch_index **out, uint64_t *skipped,
+                      winsearch_volume_cursor *cursor) {
     if (out)
         *out = nullptr;
     if (skipped)
@@ -211,10 +226,11 @@ extern "C" winsearch_status winsearch_open_volume(uint16_t drive, winsearch_scan
         auto type = GetDriveTypeW(root.c_str());
         if (type != DRIVE_FIXED && type != DRIVE_REMOVABLE)
             return WINSEARCH_UNSUPPORTED;
-        winsearch::ntfs::WindowsIo io;
-        winsearch::ntfs::WindowsDirectories directories;
-        auto result = winsearch::ntfs::open_volume(static_cast<wchar_t>(drive), io, directories,
-                                                   cancel, context);
+        auto io = std::make_shared<winsearch::ntfs::WindowsIo>();
+        auto directories =
+            std::make_shared<winsearch::ntfs::WindowsDirectories>();
+        auto result = winsearch::ntfs::open_volume(
+            static_cast<wchar_t>(drive), *io, *directories, cancel, context);
         if (!result) {
             switch (result.error().code) {
             case winsearch::ntfs::Code::access_denied:
@@ -227,10 +243,11 @@ extern "C" winsearch_status winsearch_open_volume(uint16_t drive, winsearch_scan
                 return WINSEARCH_IO_ERROR;
             }
         }
-        auto index = std::make_unique<winsearch_index>();
-        index->snapshot = result->snapshot;
+        auto index = winsearch::ntfs::make_live_index(
+            static_cast<wchar_t>(drive), *result, io, directories);
         *skipped = result->skipped;
-        *cursor = {result->volume, result->journal.id, result->journal.next.value};
+        *cursor = {result->volume, result->journal.id,
+                   result->journal.next.value};
         *out = index.release();
         return *skipped ? WINSEARCH_PARTIAL : WINSEARCH_OK;
     } catch (const std::bad_alloc &) {

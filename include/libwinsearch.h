@@ -27,6 +27,9 @@ typedef int32_t winsearch_status;
 #define WINSEARCH_PARTIAL ((winsearch_status)7)
 #define WINSEARCH_UNSUPPORTED ((winsearch_status)8)
 #define WINSEARCH_ACCESS_DENIED ((winsearch_status)9)
+#define WINSEARCH_STALE ((winsearch_status)10)
+#define WINSEARCH_REBUILD_REQUIRED ((winsearch_status)11)
+#define WINSEARCH_SHUTDOWN ((winsearch_status)12)
 
 #define WINSEARCH_ABI_VERSION UINT32_C(1)
 
@@ -61,6 +64,30 @@ typedef struct winsearch_volume_cursor {
 WINSEARCH_API winsearch_status winsearch_open_volume(uint16_t drive,
     winsearch_scan_cancel cancel, void *context, winsearch_index **out,
     uint64_t *skipped, winsearch_volume_cursor *cursor);
+/* A generation publishes snapshot, cursor and metadata coverage together.
+ * Fresh means caught up to a captured journal end, not continuous monitoring.
+ * skipped independently reports incomplete metadata. Folder indexes are STATIC.
+ * Refresh/rebuild serialize writers; existing queries retain their generation.
+ * Failures preserve snapshot/cursor and mark stale or rebuild-required.
+ * Rebuild explicitly replaces lost journal history with a fresh inventory.
+ * Shutdown prevents publication, waits for an active writer and keeps queries
+ * usable. Join callers before index_release; callbacks must not reenter updates.
+ */
+#define WINSEARCH_GENERATION_STATIC UINT32_C(0)
+#define WINSEARCH_GENERATION_FRESH UINT32_C(1)
+#define WINSEARCH_GENERATION_STALE UINT32_C(2)
+#define WINSEARCH_GENERATION_REBUILD_REQUIRED UINT32_C(3)
+#define WINSEARCH_GENERATION_SHUTDOWN UINT32_C(4)
+typedef struct winsearch_generation {
+    winsearch_volume_cursor cursor;
+    uint64_t skipped;
+    uint64_t generation;
+    uint32_t state;
+} winsearch_generation;
+WINSEARCH_API winsearch_status winsearch_refresh(winsearch_index *, winsearch_scan_cancel, void *);
+WINSEARCH_API winsearch_status winsearch_rebuild(winsearch_index *, winsearch_scan_cancel, void *);
+WINSEARCH_API winsearch_status winsearch_get_generation(const winsearch_index *, winsearch_generation *);
+WINSEARCH_API winsearch_status winsearch_shutdown(winsearch_index *);
 /* Synchronous scan under caller credentials. Absolute local drive paths only.
  * Reparse roots are rejected; reparse descendants are listed but never followed.
  * skipped counts omitted subtrees/entries or interrupted directory listings.

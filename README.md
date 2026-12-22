@@ -59,9 +59,22 @@ directory evidence. Inaccessible metadata, unresolved parents, conflicting
 names and skipped reparse subtrees remain explicitly incomplete. `PARTIAL`
 returns a usable index and a coverage issue count, not the number of missing
 files. The returned volume/journal identity and starting USN precede the scan;
-this provider does not claim freshness while the volume changes. Directory
+the initial generation is stale until explicitly refreshed. Directory
 evidence is collected under caller credentials and has the same concurrent
 replacement limits as the folder provider.
+
+`winsearch_refresh` catches up to a captured journal end and publishes an
+immutable generation. Queries created before publication retain their old
+snapshot; later queries pin the new one. `winsearch_get_generation` returns the
+cursor, generation number, freshness state and independent coverage issue count.
+Freshness describes the captured end, with no background polling. Refresh
+serializes writers and performs I/O outside the publication lock. Cancellation
+or errors retain the old snapshot/cursor and mark it stale. Journal replacement
+or lost history returns `WINSEARCH_REBUILD_REQUIRED`; call `winsearch_rebuild`
+to inventory and catch up again. Partial metadata remains partial even when its
+journal cursor is fresh. `winsearch_shutdown` prevents further publications and
+waits for the writer; pinned queries remain usable. Join concurrent callers
+before releasing the index, and do not reenter updates from cancel callbacks.
 
 Disposable-volume tests and the manually launched test broker are described in
 [`docs/ntfs-tests.md`](docs/ntfs-tests.md). The broker is separate from the DLL.

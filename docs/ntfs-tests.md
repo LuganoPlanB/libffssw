@@ -60,3 +60,14 @@ nonblocking journal read and rejection of a wrong journal ID. To exercise the
 production direct adapter in a separately authorized shell, run
 `ntfs_inventory.exe --live-direct` with the same explicit environment variable.
 No test executable is run elevated by this repository.
+
+`journal_replay` and `journal_live` are deterministic injected tests. They cover
+duplicate batches, split renames, links, reference reuse, scan-time changes,
+parent moves, journal gaps, immutable publication, cancellation and shutdown
+races. The 20k-entry fixture checks parent-local updates and no-op snapshot reuse.
+`journal_replay_live` and `journal_live_ntfs` inject the same read-only pipe
+adapter, create only new children of `D:/libwinsearch-fixture`, and compare
+fixture paths and identities after changes. The publication test reports
+change-to-visible latency in milliseconds (rename plus synchronous refresh;
+there is no polling delay) and verifies rebuild parity. Coverage issues for
+protected volume metadata remain separate from fixture parity and freshness.

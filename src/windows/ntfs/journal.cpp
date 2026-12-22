@@ -1,0 +1,252 @@
+#include "journal.h"
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <map>
+#include <set>
+namespace winsearch::ntfs {
+namespace {
+template <class T> auto bytes(T &v) {
+    return std::as_writable_bytes(std::span{&v, 1});
+}
+struct Handle {
+    Io &io;
+    HANDLE value;
+    ~Handle() { io.close(value); }
+};
+std::expected<JournalState, Error> query(Io &io, HANDLE handle) {
+    USN_JOURNAL_DATA_V0 data{};
+    auto got = io.control(handle, FSCTL_QUERY_USN_JOURNAL, {}, bytes(data));
+    if (!got)
+        return std::unexpected(got.error());
+    if (*got != sizeof(data) || data.FirstUsn < 0 || data.LowestValidUsn < 0 ||
+        data.NextUsn < data.FirstUsn)
+        return std::unexpected(Error{Code::malformed});
+    return JournalState{data.UsnJournalID,
+                        {data.FirstUsn},
+                        {data.NextUsn},
+                        {data.LowestValidUsn}};
+}
+bool readable(const JournalState &state, const JournalState &saved) {
+    return state.id == saved.id && saved.next.value >= state.first.value &&
+           saved.next.value >= state.lowest.value &&
+           saved.next.value <= state.next.value;
+}
+// Reconcile only the immediate children of parents named by journal hints.
+// Directory events use the conservative full rebuild path instead.
+std::expected<std::shared_ptr<const Snapshot>, Error>
+parents(std::shared_ptr<const Snapshot> owner,
+        const std::set<uint64_t> &affected, const std::wstring &root,
+        DirectoryIo &directories, uint64_t volume) {
+    const auto &old = *owner;
+    auto root_identity = directories.identity(root);
+    if (!root_identity || root_identity->volume != volume ||
+        root_identity->high)
+        return std::unexpected(Error{Code::malformed});
+    if (affected.empty())
+        return owner;
+    std::vector<std::vector<EntryId>> children(old.entries().size());
+    std::map<uint64_t, std::vector<EntryId>> identities;
+    for (EntryId id = 1; id < old.entries().size(); ++id) {
+        children[old.entries()[id].parent].push_back(id);
+        if (affected.contains(old.entries()[id].identity.low))
+            identities[old.entries()[id].identity.low].push_back(id);
+    }
+    std::map<EntryId, DirectoryPage> replacements;
+    for (auto file : affected) {
+        EntryId parent = root_id;
+        if (file != root_identity->low) {
+            auto found = identities.find(file);
+            if (found == identities.end() || found->second.size() != 1)
+                return std::unexpected(Error{Code::unsupported});
+            parent = found->second.front();
+        }
+        auto path = root;
+        if (parent) {
+            auto size = old.copy_path(parent, {});
+            if (!size)
+                return std::unexpected(Error{Code::malformed});
+            std::vector<uint16_t> units(size->required);
+            if (!old.copy_path(parent, units))
+                return std::unexpected(Error{Code::malformed});
+            for (size_t i = 0; i + 1 < units.size(); ++i)
+                path += static_cast<wchar_t>(units[i]);
+        }
+        auto identity = directories.identity(path);
+        if (!identity || *identity != FileIdentity{volume, file, 0})
+            return std::unexpected(Error{Code::unsupported});
+        auto page = directories.list(path);
+        if (page.failed || page.skipped)
+            return std::unexpected(Error{Code::io, ERROR_ACCESS_DENIED});
+        std::map<std::u16string_view, FileIdentity> known_children;
+        for (auto id : children[parent])
+            known_children.emplace(old.name(id), old.entries()[id].identity);
+        // A newly discovered directory could contain an unseen subtree.
+        for (const auto &item : page.entries) {
+            if (item.identity.volume != volume || item.identity.high ||
+                item.name.empty() || item.name == u"." || item.name == u".." ||
+                item.name.find_first_of(u"\\/:") != item.name.npos ||
+                item.name.find(u'\0') != item.name.npos)
+                return std::unexpected(Error{Code::malformed});
+            if (item.directory) {
+                auto known = known_children.find(item.name);
+                if (known == known_children.end() ||
+                    known->second != item.identity)
+                    return std::unexpected(Error{Code::unsupported});
+            }
+        }
+        replacements.emplace(parent, std::move(page));
+    }
+    CatalogBuilder builder;
+    std::vector<EntryId> mapped(old.entries().size());
+    std::vector<EntryId> pending{root_id};
+    while (!pending.empty()) {
+        const auto parent = pending.back();
+        pending.pop_back();
+        auto replacement = replacements.find(parent);
+        std::set<std::u16string> names;
+        if (replacement != replacements.end()) {
+            std::map<std::u16string_view, EntryId> old_names;
+            for (auto id : children[parent])
+                old_names.emplace(old.name(id), id);
+            for (const auto &item : replacement->second.entries) {
+                if (!names.insert(item.name).second)
+                    return std::unexpected(Error{Code::malformed});
+                auto added =
+                    builder.add(mapped.at(parent), item.identity, item.name);
+                if (!added)
+                    return std::unexpected(Error{Code::malformed});
+                auto found = old_names.find(item.name);
+                if (found != old_names.end()) {
+                    auto id = found->second;
+                    if (old.entries()[id].identity == item.identity) {
+                        mapped[id] = *added;
+                        pending.push_back(id);
+                    }
+                }
+            }
+        } else {
+            for (EntryId id : children[parent]) {
+                auto added =
+                    builder.add(mapped.at(parent), old.entries()[id].identity,
+                                old.name(id));
+                if (!added)
+                    return std::unexpected(Error{Code::malformed});
+                mapped[id] = *added;
+                pending.push_back(id);
+            }
+        }
+    }
+    auto frozen = std::move(builder).freeze();
+    if (!frozen)
+        return std::unexpected(Error{Code::malformed});
+    return std::make_shared<const Snapshot>(std::move(*frozen));
+}
+} // namespace
+std::expected<ReplayState, Error>
+replay(wchar_t drive, const ReplayState &saved, Io &io,
+       DirectoryIo &directories, winsearch_scan_cancel cancel, void *context) {
+    if (drive >= L'a' && drive <= L'z')
+        drive -= L'a' - L'A';
+    if (drive < L'A' || drive > L'Z' || !saved.view.snapshot)
+        return std::unexpected(Error{Code::invalid_argument});
+    auto opened = io.open(drive);
+    if (!opened)
+        return std::unexpected(opened.error());
+    Handle handle{io, *opened};
+    ReplayState candidate = saved;
+    std::wstring root = L"\\\\?\\";
+    root += drive;
+    root += L":\\";
+    std::array<std::byte, 65536> buffer;
+    for (unsigned pass = 0; pass < 32; ++pass) {
+        if (cancel && cancel(context))
+            return std::unexpected(Error{Code::cancelled});
+        auto fence = query(io, handle.value);
+        if (!fence)
+            return std::unexpected(fence.error());
+        if (!readable(*fence, candidate.view.journal))
+            return std::unexpected(
+                Error{Code::io, ERROR_JOURNAL_ENTRY_DELETED});
+        auto cursor = candidate.view.journal.next.value;
+        bool rebuild = false;
+        std::set<uint64_t> affected;
+        while (cursor < fence->next.value) {
+            if (cancel && cancel(context))
+                return std::unexpected(Error{Code::cancelled});
+            READ_USN_JOURNAL_DATA_V0 request{};
+            request.StartUsn = cursor;
+            request.ReasonMask = MAXDWORD;
+            request.UsnJournalID = fence->id;
+            auto got = io.control(handle.value, FSCTL_READ_USN_JOURNAL,
+                                  bytes(request), buffer);
+            if (!got)
+                return std::unexpected(got.error());
+            if (*got > buffer.size() || *got < sizeof(USN))
+                return std::unexpected(Error{Code::malformed});
+            auto page = parse_enumeration(std::span{buffer}.first(*got));
+            if (!page)
+                return std::unexpected(page.error());
+            int64_t next{};
+            std::memcpy(&next, buffer.data(), sizeof(next));
+            if (next <= cursor)
+                return std::unexpected(Error{Code::no_progress});
+            for (auto &record : page->records) {
+                const auto reason = record.reason;
+                if (record.usn.value < cursor || record.usn.value >= next)
+                    return std::unexpected(Error{Code::malformed});
+                constexpr DWORD simple =
+                    USN_REASON_FILE_CREATE | USN_REASON_FILE_DELETE |
+                    USN_REASON_CLOSE | USN_REASON_DATA_OVERWRITE |
+                    USN_REASON_DATA_EXTEND | USN_REASON_DATA_TRUNCATION |
+                    USN_REASON_BASIC_INFO_CHANGE;
+                if ((reason & ~simple) ||
+                    (record.attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+                    rebuild = true;
+                    continue;
+                }
+                affected.insert(record.parent);
+            }
+            // The returned continuation is authoritative, including empty
+            // pages.
+            cursor = next;
+        }
+        if (!rebuild) {
+            auto updated = parents(candidate.view.snapshot, affected, root,
+                                   directories, candidate.view.volume);
+            if (updated)
+                candidate.view.snapshot = std::move(*updated);
+            else if (updated.error().code == Code::unsupported)
+                rebuild = true;
+            else
+                return std::unexpected(updated.error());
+        }
+        if (rebuild) {
+            auto fresh = enumerate(drive, io);
+            if (!fresh)
+                return std::unexpected(fresh.error());
+            if (fresh->volume != saved.view.volume ||
+                fresh->journal.id != fence->id)
+                return std::unexpected(
+                    Error{Code::io, ERROR_JOURNAL_ENTRY_DELETED});
+            auto view = reconcile(root, std::move(*fresh), directories, cancel,
+                                  context);
+            if (!view)
+                return std::unexpected(view.error());
+            candidate.view = std::move(*view);
+        } else {
+            candidate.view.journal = *fence;
+            candidate.view.journal.next.value = cursor;
+        }
+        auto after = query(io, handle.value);
+        if (!after)
+            return std::unexpected(after.error());
+        if (!readable(*after, candidate.view.journal))
+            return std::unexpected(
+                Error{Code::io, ERROR_JOURNAL_ENTRY_DELETED});
+        if (after->next.value == candidate.view.journal.next.value)
+            return candidate;
+    }
+    return std::unexpected(Error{Code::no_progress});
+}
+} // namespace winsearch::ntfs

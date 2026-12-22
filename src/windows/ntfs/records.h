@@ -23,6 +23,7 @@ struct Record {
     JournalUsn usn;
     uint32_t attributes{};
     std::u16string name;
+    uint32_t reason{};
 };
 struct EnumerationPage {
     FileReferenceCursor next;

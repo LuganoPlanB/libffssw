@@ -33,6 +33,7 @@ std::expected<EnumerationPage, Error> parse_enumeration(std::span<const std::byt
         record.name.resize(length / 2);
         if (length)
             std::memcpy(record.name.data(), r.data() + offset, length);
+        record.reason = read<uint32_t>(r, 40);
         page.records.push_back(std::move(record));
         cursor += size;
     }
