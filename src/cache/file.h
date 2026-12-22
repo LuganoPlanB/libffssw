@@ -18,6 +18,11 @@ read(const std::filesystem::path &, size_t limit = 512 * 1024 * 1024);
 // Caller supplies an existing directory owned by the current token, whose DACL
 // grants access only to that user. Reparse directories and destinations fail
 // closed.
+enum class SaveStep { allocate_path, open, write, flush, replace };
+// An internal failure probe observes the temporary path at each save boundary.
+// Returning true injects an I/O failure. The path is borrowed for the call.
+using SaveProbe = bool (*)(SaveStep, const std::filesystem::path &, void *);
 std::expected<void, Error> write(const std::filesystem::path &,
-                                 std::span<const std::byte>);
+                                 std::span<const std::byte>,
+                                 SaveProbe = nullptr, void *context = nullptr);
 } // namespace ffssw::cache

@@ -7,20 +7,6 @@
 #include <tuple>
 namespace ffssw::ntfs {
 namespace {
-struct FileHandle {
-    HANDLE value;
-    ~FileHandle() {
-        if (value != INVALID_HANDLE_VALUE)
-            CloseHandle(value);
-    }
-};
-struct FindHandle {
-    HANDLE value;
-    ~FindHandle() {
-        if (value != INVALID_HANDLE_VALUE)
-            FindClose(value);
-    }
-};
 bool valid_name(std::u16string_view name) {
     return !name.empty() && name != u"." && name != u".." &&
            name.find_first_of(u"\\/:") == name.npos &&
@@ -37,14 +23,14 @@ std::wstring child(const std::wstring &path, std::u16string_view name) {
 } // namespace
 std::expected<FileIdentity, Error>
 WindowsDirectories::identity(const std::wstring &path) {
-    FileHandle handle{CreateFileW(
+    auto handle = windows::own_file(CreateFileW(
         path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         nullptr, OPEN_EXISTING,
-        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
-    if (handle.value == INVALID_HANDLE_VALUE)
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    if (!handle)
         return std::unexpected(Error{Code::io, GetLastError()});
     FILE_ID_INFO info{};
-    if (!GetFileInformationByHandleEx(handle.value, FileIdInfo, &info,
+    if (!GetFileInformationByHandleEx(handle.get(), FileIdInfo, &info,
                                       sizeof(info)))
         return std::unexpected(Error{Code::io, GetLastError()});
     FileIdentity id{info.VolumeSerialNumber};
@@ -69,8 +55,8 @@ WindowsDirectories::list(const std::wstring &path, CancellationProbe cancel, voi
     auto pattern = path + (path.back() == L'\\' ? L"*" : L"\\*");
     if (cancelled())
         return std::unexpected(Error{Code::cancelled});
-    FindHandle handle{FindFirstFileW(pattern.c_str(), &data)};
-    if (handle.value == INVALID_HANDLE_VALUE) {
+    auto handle = windows::own_search(FindFirstFileW(pattern.c_str(), &data));
+    if (!handle) {
         page.failed = GetLastError() != ERROR_FILE_NOT_FOUND;
         return page;
     }
@@ -94,7 +80,7 @@ WindowsDirectories::list(const std::wstring &path, CancellationProbe cancel, voi
         }
         if (cancelled())
             return std::unexpected(Error{Code::cancelled});
-        if (!FindNextFileW(handle.value, &data)) {
+        if (!FindNextFileW(handle.get(), &data)) {
             page.failed = GetLastError() != ERROR_NO_MORE_FILES;
             break;
         }

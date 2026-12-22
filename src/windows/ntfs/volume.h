@@ -1,9 +1,6 @@
 #pragma once
 #include "records.h"
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "windows/resources.h"
 #include <winioctl.h>
 namespace ffssw::ntfs {
 struct JournalState {
@@ -17,11 +14,17 @@ struct Inventory {
 };
 struct Io {
     virtual ~Io() = default;
+    // On success, the caller owns the returned volume and closes it via Io.
     virtual std::expected<HANDLE, Error> open(wchar_t drive) = 0;
     virtual void close(HANDLE) noexcept = 0;
     virtual std::expected<size_t, Error> control(HANDLE, DWORD, std::span<const std::byte>,
                                                  std::span<std::byte>) = 0;
 };
+struct CloseVolume {
+    Io *io;
+    void operator()(HANDLE value) const noexcept { io->close(value); }
+};
+using VolumeHandle = std::unique_ptr<void, CloseVolume>;
 class WindowsIo final : public Io {
   public:
     std::expected<HANDLE, Error> open(wchar_t) override;
