@@ -42,6 +42,10 @@ jobs:
           cmake --preset $env:PRESET "-DFFSSW_VERSION=$env:VERSION"
       - name: Build
         run: cmake --build --preset $env:PRESET --parallel 3 --verbose
+      - name: Acquire pinned v0.2.1 SDK
+        run: cmake "-DFLOOR_DIR=out/github/v0.2.1" "-DPLATFORM=${{ matrix.arch }}" -P tests/abi/floor_sdk.cmake
+      - name: Acquire latest published stable SDK
+        run: python tests/abi/acquire_stable.py --arch "${{ matrix.arch }}"
       - name: Test DLL, machine type, exports and installed consumers
         run: ctest --preset $env:PRESET --output-on-failure --no-tests=error
       - name: Stage SDK and verify DLL version
