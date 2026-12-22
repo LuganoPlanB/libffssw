@@ -1,0 +1,41 @@
+#include "records.h"
+#include <cstring>
+namespace winsearch::ntfs {
+template <class T> static T read(std::span<const std::byte> b, size_t p) {
+    T value;
+    std::memcpy(&value, b.data() + p, sizeof(value));
+    return value;
+}
+std::expected<EnumerationPage, Error> parse_enumeration(std::span<const std::byte> b) {
+    if (b.size() < 8)
+        return std::unexpected(Error{Code::malformed});
+    EnumerationPage page{{read<uint64_t>(b, 0)}, {}};
+    size_t cursor = 8;
+    while (cursor < b.size()) {
+        auto r = b.subspan(cursor);
+        if (r.size() < 8)
+            return std::unexpected(Error{Code::malformed});
+        const auto size = read<uint32_t>(r, 0);
+        if (size < 8 || size > r.size() || size % 8)
+            return std::unexpected(Error{Code::malformed});
+        if (read<uint16_t>(r, 4) != 2 || read<uint16_t>(r, 6) != 0)
+            return std::unexpected(Error{Code::unsupported});
+        if (size < 60)
+            return std::unexpected(Error{Code::malformed});
+        const auto length = read<uint16_t>(r, 56), offset = read<uint16_t>(r, 58);
+        if (length % 2 || offset % 2 || offset < 60 || offset > size || length > size - offset)
+            return std::unexpected(Error{Code::malformed});
+        Record record{read<uint64_t>(r, 8),
+                      read<uint64_t>(r, 16),
+                      {read<int64_t>(r, 24)},
+                      read<uint32_t>(r, 52),
+                      {}};
+        record.name.resize(length / 2);
+        if (length)
+            std::memcpy(record.name.data(), r.data() + offset, length);
+        page.records.push_back(std::move(record));
+        cursor += size;
+    }
+    return page;
+}
+} // namespace winsearch::ntfs

@@ -1,0 +1,241 @@
+#include "inventory.h"
+#include "core/handles.h"
+#include <cstring>
+#include <map>
+#include <set>
+#include <tuple>
+namespace winsearch::ntfs {
+namespace {
+struct FileHandle {
+    HANDLE value;
+    ~FileHandle() {
+        if (value != INVALID_HANDLE_VALUE)
+            CloseHandle(value);
+    }
+};
+struct FindHandle {
+    HANDLE value;
+    ~FindHandle() {
+        if (value != INVALID_HANDLE_VALUE)
+            FindClose(value);
+    }
+};
+bool valid_name(std::u16string_view name) {
+    return !name.empty() && name != u"." && name != u".." &&
+           name.find_first_of(u"\\/:") == name.npos && name.find(u'\0') == name.npos;
+}
+std::wstring child(const std::wstring &path, std::u16string_view name) {
+    std::wstring result = path;
+    if (result.back() != L'\\')
+        result += L'\\';
+    for (auto unit : name)
+        result += static_cast<wchar_t>(unit);
+    return result;
+}
+} // namespace
+std::expected<FileIdentity, Error> WindowsDirectories::identity(const std::wstring &path) {
+    FileHandle handle{CreateFileW(
+        path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
+    if (handle.value == INVALID_HANDLE_VALUE)
+        return std::unexpected(Error{Code::io, GetLastError()});
+    FILE_ID_INFO info{};
+    if (!GetFileInformationByHandleEx(handle.value, FileIdInfo, &info, sizeof(info)))
+        return std::unexpected(Error{Code::io, GetLastError()});
+    FileIdentity id{info.VolumeSerialNumber};
+    std::memcpy(&id.low, info.FileId.Identifier, 8);
+    std::memcpy(&id.high, info.FileId.Identifier + 8, 8);
+    return id;
+}
+DirectoryPage WindowsDirectories::list(const std::wstring &path) {
+    DirectoryPage page;
+    auto attributes = GetFileAttributesW(path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
+        (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        page.failed = true;
+        return page;
+    }
+    WIN32_FIND_DATAW data{};
+    auto pattern = path + (path.back() == L'\\' ? L"*" : L"\\*");
+    FindHandle handle{FindFirstFileW(pattern.c_str(), &data)};
+    if (handle.value == INVALID_HANDLE_VALUE) {
+        page.failed = GetLastError() != ERROR_FILE_NOT_FOUND;
+        return page;
+    }
+    for (;;) {
+        std::wstring_view name(data.cFileName);
+        if (name != L"." && name != L"..") {
+            std::u16string units;
+            for (auto u : name)
+                units += static_cast<char16_t>(u);
+            auto id = identity(child(path, units));
+            if (id)
+                page.entries.push_back(
+                    {std::move(units), *id, (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0,
+                     (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0});
+            else
+                ++page.skipped;
+        }
+        if (!FindNextFileW(handle.value, &data)) {
+            page.failed = GetLastError() != ERROR_NO_MORE_FILES;
+            break;
+        }
+    }
+    return page;
+}
+std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root, Inventory inventory,
+                                               DirectoryIo &directories,
+                                               winsearch_scan_cancel cancel, void *context) {
+    auto root_identity = directories.identity(root);
+    if (!root_identity)
+        return std::unexpected(root_identity.error());
+    if (root_identity->volume != inventory.volume || root_identity->high)
+        return std::unexpected(Error{Code::malformed});
+    // Full references retain NTFS sequence numbers. No truncation to MFT slot numbers.
+    std::map<uint64_t, const Record *> objects;
+    for (const auto &record : inventory.records) {
+        if (!objects.emplace(record.file, &record).second)
+            return std::unexpected(Error{Code::malformed});
+    }
+    VolumeSnapshot output;
+    output.journal = inventory.journal;
+    output.volume = inventory.volume;
+    // Second pass resolves primary names only after every full parent reference exists.
+    // Directory evidence below both checks these paths and supplies additional hard links.
+    std::set<uint64_t> primary{root_identity->low};
+    std::set<uint64_t> unresolved;
+    for (const auto &[id, record] : objects) {
+        std::vector<uint64_t> chain;
+        std::set<uint64_t> active;
+        auto cursor = id;
+        while (!primary.contains(cursor) && !unresolved.contains(cursor)) {
+            auto object = objects.find(cursor);
+            if (object == objects.end() || !active.insert(cursor).second ||
+                !valid_name(object->second->name))
+                break;
+            chain.push_back(cursor);
+            cursor = object->second->parent;
+        }
+        if (!primary.contains(cursor)) {
+            unresolved.insert(chain.begin(), chain.end());
+            unresolved.insert(id);
+            continue;
+        }
+        while (!chain.empty()) {
+            auto next = chain.back();
+            chain.pop_back();
+            primary.insert(next);
+        }
+    }
+    output.skipped += unresolved.size();
+    CatalogBuilder builder;
+    struct Pending {
+        std::wstring path;
+        EntryId entry;
+        uint64_t file;
+    };
+    std::vector<Pending> pending{{root, root_id, root_identity->low}};
+    std::set<uint64_t> matched_primary{root_identity->low};
+    std::set<uint64_t> visited{root_identity->low};
+    while (!pending.empty()) {
+        if (cancel && cancel(context))
+            return std::unexpected(Error{Code::cancelled});
+        auto current = std::move(pending.back());
+        pending.pop_back();
+        auto page = directories.list(current.path);
+        output.skipped += page.skipped;
+        if (page.failed)
+            ++output.skipped;
+        std::set<std::u16string> names;
+        for (const auto &item : page.entries) {
+            if (!valid_name(item.name) || !names.insert(item.name).second)
+                return std::unexpected(Error{Code::malformed});
+            if (item.identity.volume != inventory.volume || item.identity.high ||
+                !objects.contains(item.identity.low)) {
+                ++output.skipped;
+                continue;
+            }
+            auto id = builder.add(current.entry, item.identity, item.name);
+            if (!id)
+                return std::unexpected(Error{Code::malformed});
+            const auto &original = *objects.at(item.identity.low);
+            if (original.parent == current.file && original.name == item.name)
+                matched_primary.insert(item.identity.low);
+            if (item.directory) {
+                if (item.reparse || !visited.insert(item.identity.low).second)
+                    ++output.skipped;
+                else
+                    pending.push_back({child(current.path, item.name), *id, item.identity.low});
+            }
+        }
+    }
+    for (const auto id : primary)
+        if (!matched_primary.contains(id))
+            ++output.skipped;
+    auto snapshot = std::move(builder).freeze();
+    if (!snapshot)
+        return std::unexpected(Error{Code::malformed});
+    output.snapshot = std::make_shared<const Snapshot>(std::move(*snapshot));
+    return output;
+}
+std::expected<VolumeSnapshot, Error> open_volume(wchar_t drive, Io &io, DirectoryIo &directories,
+                                                 winsearch_scan_cancel cancel, void *context) {
+    if (drive >= L'a' && drive <= L'z')
+        drive -= L'a' - L'A';
+    auto inventory = enumerate(drive, io);
+    if (!inventory)
+        return std::unexpected(inventory.error());
+    std::wstring root = L"\\\\?\\";
+    root += drive;
+    root += L":\\";
+    return reconcile(root, std::move(*inventory), directories, cancel, context);
+}
+} // namespace winsearch::ntfs
+extern "C" winsearch_status winsearch_open_volume(uint16_t drive, winsearch_scan_cancel cancel,
+                                                  void *context, winsearch_index **out,
+                                                  uint64_t *skipped,
+                                                  winsearch_volume_cursor *cursor) {
+    if (out)
+        *out = nullptr;
+    if (skipped)
+        *skipped = 0;
+    if (cursor)
+        *cursor = {};
+    if (!out || !skipped || !cursor ||
+        !((drive >= 'A' && drive <= 'Z') || (drive >= 'a' && drive <= 'z')))
+        return WINSEARCH_INVALID_ARGUMENT;
+    try {
+        std::wstring root;
+        root += static_cast<wchar_t>(drive);
+        root += L":\\";
+        auto type = GetDriveTypeW(root.c_str());
+        if (type != DRIVE_FIXED && type != DRIVE_REMOVABLE)
+            return WINSEARCH_UNSUPPORTED;
+        winsearch::ntfs::WindowsIo io;
+        winsearch::ntfs::WindowsDirectories directories;
+        auto result = winsearch::ntfs::open_volume(static_cast<wchar_t>(drive), io, directories,
+                                                   cancel, context);
+        if (!result) {
+            switch (result.error().code) {
+            case winsearch::ntfs::Code::access_denied:
+                return WINSEARCH_ACCESS_DENIED;
+            case winsearch::ntfs::Code::unsupported:
+                return WINSEARCH_UNSUPPORTED;
+            case winsearch::ntfs::Code::cancelled:
+                return WINSEARCH_CANCELLED;
+            default:
+                return WINSEARCH_IO_ERROR;
+            }
+        }
+        auto index = std::make_unique<winsearch_index>();
+        index->snapshot = result->snapshot;
+        *skipped = result->skipped;
+        *cursor = {result->volume, result->journal.id, result->journal.next.value};
+        *out = index.release();
+        return *skipped ? WINSEARCH_PARTIAL : WINSEARCH_OK;
+    } catch (const std::bad_alloc &) {
+        return WINSEARCH_OUT_OF_MEMORY;
+    } catch (...) {
+        return WINSEARCH_INTERNAL_ERROR;
+    }
+}

@@ -45,3 +45,23 @@ See `include/libwinsearch.h` for ownership, explicit UTF-16 lengths, cancellatio
 and concurrency rules. Snapshots and IDs belong to one generation; queries pin
 their snapshot even after the index handle is released. The current directory
 provider does not watch for subsequent filesystem changes.
+
+The separate `winsearch_open_volume` operation opts into trusted local NTFS
+metadata access. It requires direct volume read access and an existing USN
+journal. It never requests elevation or configures the journal. Supported bulk
+records are V2; other versions return `WINSEARCH_UNSUPPORTED`. Access denial
+returns `WINSEARCH_ACCESS_DENIED`. Keep resulting indexes within the trusted
+caller: raw volume metadata may expose names beyond directory permissions.
+
+Ingestion resolves full file references, including sequence numbers, against
+the parent table, then reconciles primary names and additional hard links with
+directory evidence. Inaccessible metadata, unresolved parents, conflicting
+names and skipped reparse subtrees remain explicitly incomplete. `PARTIAL`
+returns a usable index and a coverage issue count, not the number of missing
+files. The returned volume/journal identity and starting USN precede the scan;
+this provider does not claim freshness while the volume changes. Directory
+evidence is collected under caller credentials and has the same concurrent
+replacement limits as the folder provider.
+
+Disposable-volume tests and the manually launched test broker are described in
+[`docs/ntfs-tests.md`](docs/ntfs-tests.md). The broker is separate from the DLL.

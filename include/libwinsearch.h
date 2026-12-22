@@ -25,6 +25,8 @@ typedef int32_t winsearch_status;
 #define WINSEARCH_CANCELLED ((winsearch_status)5)
 #define WINSEARCH_IO_ERROR ((winsearch_status)6)
 #define WINSEARCH_PARTIAL ((winsearch_status)7)
+#define WINSEARCH_UNSUPPORTED ((winsearch_status)8)
+#define WINSEARCH_ACCESS_DENIED ((winsearch_status)9)
 
 #define WINSEARCH_ABI_VERSION UINT32_C(1)
 
@@ -42,6 +44,23 @@ WINSEARCH_API winsearch_status winsearch_get_abi_version(uint32_t *out);
 typedef struct winsearch_index winsearch_index;
 typedef struct winsearch_query winsearch_query;
 typedef uint32_t winsearch_entry_id;
+typedef int (*winsearch_scan_cancel)(void *context);
+/* Explicit trusted local volume provider. drive is one ASCII drive letter.
+ * Requires caller volume access and an existing USN journal; never elevates.
+ * Volume metadata can reveal names beyond normal directory visibility. Do not
+ * share an index with other users. Directory evidence reconciles hard links;
+ * denied/unresolved/reparse subtrees produce PARTIAL with a usable index.
+ * Captured cursor precedes ingestion: results are not a live/fresh generation.
+ * OK/PARTIAL own *out; failures leave it NULL. No journal settings are changed.
+ */
+typedef struct winsearch_volume_cursor {
+    uint64_t volume_serial;
+    uint64_t journal_id;
+    int64_t next_usn;
+} winsearch_volume_cursor;
+WINSEARCH_API winsearch_status winsearch_open_volume(uint16_t drive,
+    winsearch_scan_cancel cancel, void *context, winsearch_index **out,
+    uint64_t *skipped, winsearch_volume_cursor *cursor);
 /* Synchronous scan under caller credentials. Absolute local drive paths only.
  * Reparse roots are rejected; reparse descendants are listed but never followed.
  * skipped counts omitted subtrees/entries or interrupted directory listings.
@@ -51,7 +70,6 @@ typedef uint32_t winsearch_entry_id;
  * Optional cancel callback runs on this thread; nonzero cancels with no index.
  * root_units excludes NUL; embedded NUL and lengths >= 32767 are invalid.
  */
-typedef int (*winsearch_scan_cancel)(void *context);
 WINSEARCH_API winsearch_status winsearch_open_folder(const uint16_t *root,
     size_t root_units, winsearch_scan_cancel cancel, void *context,
     winsearch_index **out, uint64_t *skipped);
