@@ -23,4 +23,7 @@ struct Corpus {
 Corpus make_corpus(std::size_t count, std::uint64_t seed = frozen_seed);
 // Pure per-entry generation also supports small independent oracle fixtures.
 std::u16string corpus_name(EntryId id, std::size_t count, std::uint64_t seed);
+// Hierarchical performance workload. Each edited group renames and moves
+// one hard-link entry while retaining both aliases' file identity.
+Corpus make_fixture(std::size_t count, std::uint64_t seed, std::size_t edited_groups = 0);
 }

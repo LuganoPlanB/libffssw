@@ -511,3 +511,70 @@ grams (`abcXbcd`, `bcdXabc` versus `abcd`), surrogate windows, Unicode,
 short/insensitive fallback and replacement snapshots. `trigram_fallback` checks
 production C ABI pages against the independent oracle with the index disabled,
 including pathological names, unsupported modes for the accelerator, and refresh.
+
+## Paired performance baseline
+
+The hierarchical workload has 100,000, 1 million and 10 million entry scales.
+Each seed produces the same topology, UTF-16 names and identities. Groups have
+a 16-level branch and uneven fanout. They include long paths, repeated basenames
+and hard-link aliases. The edit fixture moves and renames one alias per selected
+group and preserves its file identity. The optional native fixture reports
+aggregate path and identity parity for a separate disposable NTFS tree.
+
+Run the workload checks and reproduce the Windows x64 Release baseline from
+the repository root. [Paired measurement runner](https://github.com/LuganoPlanB/libffssw/blob/main/bench/compare.py)
+
+```powershell
+cmake --preset release
+cmake --build --preset release --target ffssw_measure bench_fixture
+ctest --preset release --output-on-failure --no-tests=error -R '^(bench_fixture|bench_compare)$'
+$release = './out/build/release/Release'
+foreach ($entries in 100000, 1000000, 10000000) {
+    & "$release/bench_fixture.exe" $entries
+}
+$binary = "$release/ffssw_measure.exe"
+$revision = git rev-parse HEAD
+python bench/compare.py --baseline $binary --candidate $binary `
+    --baseline-revision $revision --candidate-revision $revision `
+    --build-flags '/D NDEBUG /GL /MD /O2 /Ob2 /std:c++latest /LTCG:incremental /OPT:ICF /OPT:REF' `
+    --entries 100000 --seed 42 --blocks 5 --samples-per-block 20 --controls `
+    --output out/paired-summary.json --raw out/paired-samples.json
+```
+
+The archived run used the same optimized engine in both arms. It records five
+blocks in baseline–candidate–baseline order, seven query classes, 100 warm
+queries per class per arm and five process-first queries per class per arm.
+The summary identifies the Windows host, MSVC configuration, executable digests,
+sample counts and ordered result digests. The measured slowdown and wrong-ID
+controls are retained with their rejection decisions. [Windows x64 summary](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/paired-windows-x64.json)
+
+Each class starts in a fresh process. Process-first timings start with the first
+query against the newly built snapshot. Warm timings use fresh queries against
+that same snapshot. First-page time includes query creation and the first call
+for up to 50 IDs. Traversal time includes paging to exhaustion. The summary
+pools query samples within each role for its p50 and p95 distributions.
+
+Build time includes fixture generation and catalogue construction. Logical bytes
+include entry records, name units and ordered IDs. Ingestion peak private bytes
+are the process commit high-water mark at build completion. Total peak includes
+the subsequent benchmark work and steady working set is sampled after the warm
+queries. [Windows process memory counters](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters_ex)
+
+The absent class times a synthetic file creation through journal replay,
+publication and lookup. It also times checkpoint read, validation and restore
+against the synthetic journal, on the first read and on a second read. Windows
+file cache state is uncontrolled. The checkpoint codec's memory limit can make
+restore unavailable at the larger scales. The runner records that reason and
+continues the other measurements. Cancellation measures a cancellation request
+through observation by a ready reader. The reader enters the query after the
+request is set.
+
+To compare an experiment, pass two Release executables built on the same host
+with matching compiler settings. Supply `--primary` with a metric key from the
+summary, such as `common/warm/first50_p95_ms`. The comparison uses the midpoint
+of each block's two baseline readings. It reports the median candidate change
+from those midpoints. Repeat noise is the 95th percentile of the absolute
+baseline differences divided by their midpoints. An optimization passes when
+its primary metric improves by more than that metric's repeat noise and each
+key metric stays within the larger of 5% or its repeat noise. Any result drift
+rejects the experiment. Keep the summary and raw samples for either outcome.
