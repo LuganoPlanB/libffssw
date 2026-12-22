@@ -8,7 +8,7 @@ template <class T> static T read(std::span<const std::byte> b, size_t p) {
 }
 std::expected<EnumerationPage, Error> parse_enumeration(std::span<const std::byte> b,
                                                        CancellationProbe cancel, void *context) {
-    if (b.size() < 8)
+    if (b.size() < 8 || b.size() > record_page_limit)
         return std::unexpected(Error{Code::malformed});
     EnumerationPage page{{read<uint64_t>(b, 0)}, {}};
     size_t cursor = 8;

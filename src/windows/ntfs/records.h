@@ -30,6 +30,8 @@ struct EnumerationPage {
     std::vector<Record> records;
 };
 using CancellationProbe = int (*)(void *);
+inline constexpr size_t record_page_limit = 64 * 1024;
+// Pages exceeding the NTFS reader's buffer size are malformed.
 // Supports USN_RECORD_V2 only; unknown versions fail the entire page.
 std::expected<EnumerationPage, Error> parse_enumeration(std::span<const std::byte>,
                                                        CancellationProbe = nullptr,

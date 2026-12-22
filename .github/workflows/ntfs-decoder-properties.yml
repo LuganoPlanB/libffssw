@@ -1,0 +1,27 @@
+name: NTFS decoder properties
+
+on:
+  schedule:
+    - cron: '37 3 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  extended:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      FFSSW_TEST_DECODER_EXTENDED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure native MSVC
+        run: |
+          if ($env:RUNNER_ARCH -ne 'X64') { throw 'Unexpected runner architecture' }
+          cmake --preset release
+      - name: Build decoder properties
+        run: cmake --build --preset release --target decoder_properties --parallel 3
+      - name: Run extended corpus
+        run: ctest --preset release --output-on-failure --no-tests=error -V -R '^decoder_properties$'

@@ -199,7 +199,7 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
     std::wstring root = L"\\\\?\\";
     root += drive;
     root += L":\\";
-    std::array<std::byte, 65536> buffer;
+    std::array<std::byte, record_page_limit> buffer;
     for (unsigned pass = 0; pass < 32; ++pass) {
         if (cancelled())
             return std::unexpected(Error{Code::cancelled});

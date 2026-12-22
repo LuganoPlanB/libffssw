@@ -11,7 +11,9 @@ namespace test {
 struct PrivateCacheDirectory {
     std::filesystem::path path;
 
-    explicit PrivateCacheDirectory(const std::wstring &prefix) {
+    explicit PrivateCacheDirectory(
+        const std::wstring &prefix,
+        const std::filesystem::path &parent = std::filesystem::current_path()) {
         HANDLE raw_token{};
         if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw_token))
             throw std::runtime_error("opening the test token failed");
@@ -34,8 +36,7 @@ struct PrivateCacheDirectory {
             throw std::runtime_error("creating the private cache DACL failed");
         ffssw::windows::LocalAllocation descriptor_owner{descriptor};
         SECURITY_ATTRIBUTES attributes{sizeof(attributes), descriptor, FALSE};
-        path = std::filesystem::current_path() /
-               (prefix + std::to_wstring(GetCurrentProcessId()));
+        path = parent / (prefix + std::to_wstring(GetCurrentProcessId()));
         if (!CreateDirectoryW(path.c_str(), &attributes))
             throw std::runtime_error("creating the private cache directory failed");
     }
