@@ -117,6 +117,13 @@ raise the major version, features the minor version and fixes the patch
 version. Documentation changes alone don't trigger a release. The C ABI
 has its own version number.
 
+[Windows CI](https://github.com/LuganoPlanB/libffssw/blob/main/.github/workflows/windows.yml)
+runs Debug and Release tests on native x64 and ARM64 runners for every pull
+request and release build. Both use the current default MSVC toolset on
+`windows-latest` and `windows-11-arm`. Only Release binaries ship.
+The compiler optimizes for speed with `/O2` and across translation units with
+`/GL` and `/LTCG`. The linker removes unused code and folds identical functions.
+
 The standalone DLL targets x64. Each SDK ZIP contains its own
 `bin/ffssw.dll`. The release also includes checksums. GitHub provides
 the matching source archive at the tag. See the
