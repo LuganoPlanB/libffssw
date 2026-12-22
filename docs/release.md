@@ -1,12 +1,30 @@
-# Local release candidate
+# Windows x64 releases
 
-Version 0.1.0; C ABI version 1. Windows x64, MSVC 2022 and CMake 3.25+.
+C ABI version 1. Windows x64, MSVC 2022 and CMake 3.25+.
 Copyright (C) 2026-2027 Denis Roio, Plan-B foundation.
-Licensed GPL-3.0-or-later; see [LICENSE](https://github.com/LuganoPlanB/libffssw/blob/main/LICENSE) and [NOTICE](https://github.com/LuganoPlanB/libffssw/blob/main/NOTICE). This local candidate has not
-been published. Preserve matching complete source, build scripts and these
+Licensed GPL-3.0-or-later; see [LICENSE](https://github.com/LuganoPlanB/libffssw/blob/main/LICENSE) and [NOTICE](https://github.com/LuganoPlanB/libffssw/blob/main/NOTICE). Preserve matching complete source, build scripts and these
 notices when preparing redistribution under the GPL.
 
-Build and stage from the repository root in a Developer PowerShell:
+## GitHub releases
+
+The [release workflow](https://github.com/LuganoPlanB/libffssw/blob/main/.github/workflows/release.yml)
+starts with v0.1.0. On later pushes to main,
+[ietf-tools/semver-action](https://github.com/ietf-tools/semver-action)
+calculates the next version from conventional commits since the last version tag.
+Breaking changes bump the major version, features bump the minor version and
+fixes bump the patch version. Documentation alone creates no new release.
+The package version and C ABI version are independent.
+
+Each [release](https://github.com/LuganoPlanB/libffssw/releases/latest)
+includes ffssw.dll, the Windows x64 SDK ZIP and SHA256SUMS.txt. GitHub provides
+the matching source archive at the tag. Run the tests on a designated NTFS
+fixture separately. Hosted builds skip the four tests that require one.
+
+## Build locally
+
+From the repository root in a Developer PowerShell, use the commands below.
+To reproduce a tagged package version, append `-DFFSSW_VERSION=0.1.0` to the
+configure command, substituting the numeric version of that tag.
 
 ```powershell
 cmake --preset release
@@ -30,7 +48,7 @@ try {
 
 The C client verifies ABI version/error handling. The C++ client demonstrates
 opaque-handle ownership and query pinning and expects a folder with exactly one
-entry. Consumers use `find_package(libffssw 0.1 CONFIG REQUIRED)` and link
+entry. Consumers use `find_package(libffssw CONFIG REQUIRED)` and link
 `libffssw::ffssw`; only [libffssw.h](https://github.com/LuganoPlanB/libffssw/blob/main/include/libffssw.h) is public. The package can move
 as a whole; no source/build include paths or private static libraries are needed.
 The DLL's dependencies are Windows system libraries, UCRT and the separately

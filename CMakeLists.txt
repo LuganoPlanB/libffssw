@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
-project(libffssw VERSION 0.1.0 DESCRIPTION "The Fastest File System Search in the West" LANGUAGES C CXX)
+set(FFSSW_VERSION "0.1.0" CACHE STRING "Semantic version used for the DLL and CMake package")
+project(libffssw VERSION ${FFSSW_VERSION} DESCRIPTION "The Fastest File System Search in the West" LANGUAGES C CXX)
 include(GNUInstallDirs)
 
 if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -10,7 +11,9 @@ add_library(ffssw_build_probe OBJECT src/build_probe.cpp)
 target_compile_features(ffssw_build_probe PRIVATE cxx_std_23)
 set_target_properties(ffssw_build_probe PROPERTIES CXX_EXTENSIONS OFF)
 
-add_library(ffssw SHARED src/abi.cpp src/windows/folder.cpp src/windows/ntfs/inventory.cpp $<TARGET_OBJECTS:ffssw_build_probe>)
+enable_language(RC)
+configure_file(cmake/version.rc.in version.rc @ONLY)
+add_library(ffssw SHARED "${CMAKE_CURRENT_BINARY_DIR}/version.rc" src/abi.cpp src/windows/folder.cpp src/windows/ntfs/inventory.cpp $<TARGET_OBJECTS:ffssw_build_probe>)
 add_library(ffssw_core STATIC src/core/catalog.cpp src/core/match.cpp)
 target_compile_features(ffssw_core PUBLIC cxx_std_23)
 target_include_directories(ffssw_core PUBLIC src)

@@ -5,11 +5,15 @@
 Copyright (C) 2026-2027 Denis Roio, Plan-B foundation
 
 Licensed under GPL-3.0-or-later; see [LICENSE](https://github.com/LuganoPlanB/libffssw/blob/main/LICENSE) and [NOTICE](https://github.com/LuganoPlanB/libffssw/blob/main/NOTICE). Local installation and
-release-candidate validation are described in [docs/release.md](https://github.com/LuganoPlanB/libffssw/blob/main/docs/release.md).
+release checks are described in [docs/release.md](https://github.com/LuganoPlanB/libffssw/blob/main/docs/release.md).
+
+[Download ffssw.dll for Windows x64](https://github.com/LuganoPlanB/libffssw/releases/latest/download/ffssw.dll)
+or get the [SDK and SHA-256 checksums](https://github.com/LuganoPlanB/libffssw/releases/latest).
+The DLL requires the Microsoft Visual C++ v14 x64 runtime.
 
 ## API documentation
 
-[Read the API guide and reference](https://luganoplanb.github.io/libffssw/).
+[Read the API guide and reference](https://plan-b.foundation/libffssw/).
 Start with `ffssw_open_folder`, create a query, then read pages of IDs and
 copy the paths you need. See [the complete C example](https://github.com/LuganoPlanB/libffssw/blob/main/examples/find.c).
 

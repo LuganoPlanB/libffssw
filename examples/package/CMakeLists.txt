@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 project(ffssw_consumers LANGUAGES C CXX)
-find_package(libffssw 0.1 CONFIG REQUIRED)
+find_package(libffssw CONFIG REQUIRED)
 add_executable(consumer_c version.c)
 target_link_libraries(consumer_c PRIVATE libffssw::ffssw)
 add_executable(consumer_cpp search.cpp)
