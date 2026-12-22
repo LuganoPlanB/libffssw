@@ -1,5 +1,5 @@
 /** @file libffssw.h
- * @brief The Fastest File System Search in the West. Windows x64, C ABI 1.
+ * @brief The Fastest File System Search in the West. Windows x64 and ARM64, C ABI 1.
  *
  * Count string lengths in UTF-16 code units. Omit the terminator from input lengths.
  * You own the buffers you pass in. Use the matching release function for each handle.

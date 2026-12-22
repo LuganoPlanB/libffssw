@@ -13,11 +13,15 @@
       "name": "release",
       "inherits": "debug",
       "binaryDir": "${sourceDir}/out/build/${presetName}"
-    }
+    },
+    { "name": "debug-arm64", "inherits": "debug", "architecture": "ARM64" },
+    { "name": "release-arm64", "inherits": "release", "architecture": "ARM64" }
   ],
   "buildPresets": [
     { "name": "debug", "configurePreset": "debug", "configuration": "Debug" },
-    { "name": "release", "configurePreset": "release", "configuration": "Release" }
+    { "name": "release", "configurePreset": "release", "configuration": "Release" },
+    { "name": "debug-arm64", "inherits": "debug", "configurePreset": "debug-arm64" },
+    { "name": "release-arm64", "inherits": "release", "configurePreset": "release-arm64" }
   ],
   "testPresets": [
     {
@@ -29,6 +33,8 @@
       "name": "release", "configurePreset": "release", "configuration": "Release",
       "execution": { "noTestsAction": "error" },
       "output": { "outputOnFailure": true }
-    }
+    },
+    { "name": "debug-arm64", "inherits": "debug", "configurePreset": "debug-arm64" },
+    { "name": "release-arm64", "inherits": "release", "configurePreset": "release-arm64" }
   ]
 }
