@@ -14,7 +14,7 @@ struct FileIo {
 };
 std::expected<void, Error> write(std::span<const std::byte>, FileIo &);
 std::expected<std::vector<std::byte>, Error>
-read(const std::filesystem::path &, size_t limit = 512 * 1024 * 1024);
+read(const std::filesystem::path &, size_t limit = checkpoint_limit);
 // Caller supplies an existing directory owned by the current token, whose DACL
 // grants access only to that user. Reparse directories and destinations fail
 // closed.

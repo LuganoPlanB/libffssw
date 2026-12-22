@@ -1,5 +1,6 @@
 #include "cache/file.h"
 #include "support/cache_directory.h"
+#include <array>
 #include <iostream>
 #include <new>
 
@@ -84,8 +85,8 @@ void exercise() {
     auto snapshot = ffssw::CatalogBuilder{}.freeze();
     if (!snapshot)
         throw std::runtime_error("creating the checkpoint fixture failed");
-    const auto original = cache::encode(*snapshot, {1, 2, 3, 0});
-    const auto replacement = cache::encode(*snapshot, {1, 2, 4, 0});
+    const auto original = cache::encode(*snapshot, {1, 2, 3, 4}, 0, std::array{std::byte{5}});
+    const auto replacement = cache::encode(*snapshot, {1, 2, 3, 4}, 0, std::array{std::byte{6}});
     if (!cache::write(target, original) || !cache::read(target))
         throw std::runtime_error("seeding the original checkpoint failed");
 

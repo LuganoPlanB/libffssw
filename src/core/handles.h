@@ -1,27 +1,32 @@
 #ifndef FFSSW_CORE_HANDLES_H
 #define FFSSW_CORE_HANDLES_H
-#include "libffssw.h"
-#include "catalog.h"
+#include "source.h"
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <utility>
-
-struct ffssw_index;
-struct ffssw_updates {
-    virtual ~ffssw_updates() = default;
-    virtual ffssw_status refresh(ffssw_index &, bool,
-                                     ffssw_scan_cancel, void *) = 0;
-    virtual void shutdown(ffssw_index &) = 0;
-};
 
 // Private handle definitions shared by providers and ABI implementation.
 struct ffssw_index {
     ffssw_index() = default;
     explicit ffssw_index(std::shared_ptr<const ffssw::Snapshot> value)
         : snapshot(std::move(value)) {}
+    ffssw_status refresh(bool rebuild, ffssw_scan_cancel, void *);
+    ffssw_status shutdown();
+
     mutable std::mutex mutex;
     std::shared_ptr<const ffssw::Snapshot> snapshot;
-    ffssw_generation generation{};
-    std::shared_ptr<ffssw_updates> updates;
+    ffssw::SourceToken token;
+    struct {
+        uint64_t skipped{};
+        uint64_t generation{};
+        uint32_t state{FFSSW_GENERATION_STATIC};
+    } generation;
+    std::unique_ptr<ffssw::Source> source;
+
+  private:
+    std::mutex writer_;
+    std::atomic<bool> stopped_{};
+    ffssw::SourceToken previous_token_;
 };
 #endif

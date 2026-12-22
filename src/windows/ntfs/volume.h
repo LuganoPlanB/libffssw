@@ -25,6 +25,7 @@ struct CloseVolume {
     void operator()(HANDLE value) const noexcept { io->close(value); }
 };
 using VolumeHandle = std::unique_ptr<void, CloseVolume>;
+std::expected<uint64_t, Error> volume_serial(Io &, HANDLE);
 class WindowsIo final : public Io {
   public:
     std::expected<HANDLE, Error> open(wchar_t) override;

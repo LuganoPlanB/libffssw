@@ -1,5 +1,6 @@
 #include "cache/codec.h"
 
+#include <array>
 #include <iostream>
 
 using namespace ffssw;
@@ -74,7 +75,7 @@ int main() {
     CHECK(updated->key(*moved) != snapshot->key(*link));
     CHECK(updated->key(*kept) == snapshot->key(*alias));
     CHECK(updated->entries()[*moved].identity == shared);
-    const auto bytes = cache::encode(*updated, {42, 7, 0, 0});
+    const auto bytes = cache::encode(*updated, {42, 7, 1, 1}, 0, std::array{std::byte{1}});
     auto restored = cache::decode(bytes);
     CHECK(restored);
     CHECK(restored->snapshot.entries()[*moved].kind == EntryKind::file);

@@ -110,10 +110,11 @@ int main() {
         auto s = std::move(builder).freeze();
         if (!s)
             return 2;
-        cache::Metadata meta{1, 2, 3, 4};
-        auto bytes = cache::encode(*s, meta);
+        const cache::Binding binding{1, 2, 3, 4};
+        const std::vector token{std::byte{5}};
+        auto bytes = cache::encode(*s, binding, 6, token);
         auto restored = cache::decode(bytes);
-        if (!restored || restored->metadata != meta ||
+        if (!restored || restored->binding != binding || restored->skipped != 6 || restored->token != token ||
             restored->snapshot.entries().size() != count + 1)
             return 3;
         for (EntryId id = 0; id <= count; ++id)
