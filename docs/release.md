@@ -124,8 +124,8 @@ request and release build. Both use the current default MSVC toolset on
 The compiler optimizes for speed with `/O2` and across translation units with
 `/GL` and `/LTCG`. The linker removes unused code and folds identical functions.
 
-The standalone DLL targets x64. Each SDK ZIP contains its own
-`bin/ffssw.dll`. The release also includes checksums. GitHub provides
+Each release includes two SDK ZIPs and a SHA-256 checksum file. Extract
+`bin/ffssw.dll` from the ZIP for your architecture. GitHub provides
 the matching source archive at the tag. See the
 [benchmark guide](https://github.com/LuganoPlanB/libffssw/blob/main/docs/performance.md)
 for the machine, compiler settings and limits of the published measurements.

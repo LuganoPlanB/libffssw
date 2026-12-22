@@ -66,5 +66,5 @@ jobs:
           sha256sum --check SHA256SUMS.txt
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "libffssw $VERSION" --generate-notes \
-            --notes "Windows x64 and ARM64. The standalone DLL targets x64. Install the Microsoft Visual C++ v14 runtime for your platform. Each SDK ZIP includes the DLL, import library, public header, CMake files, examples and GPL notices. See https://plan-b.foundation/libffssw/ for the API." \
-            ffssw.dll "libffssw-$VERSION-windows-x64.zip" "libffssw-$VERSION-windows-arm64.zip" SHA256SUMS.txt
+            --notes "Windows x64 and ARM64. Install the Microsoft Visual C++ v14 runtime for your platform. Each SDK ZIP includes the DLL, import library, public header, CMake files, examples and GPL notices. See https://plan-b.foundation/libffssw/ for the API." \
+            "libffssw-$VERSION-windows-x64.zip" "libffssw-$VERSION-windows-arm64.zip" SHA256SUMS.txt
