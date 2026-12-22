@@ -1,6 +1,7 @@
 #include "abi_query.h"
 #include "core/handles.h"
 #include "libffssw.h"
+#include "windows/ntfs/token.h"
 #include <algorithm>
 #include <limits>
 #include <new>
@@ -128,15 +129,7 @@ static ffssw_status update(ffssw_index *index, bool rebuild,
                                ffssw_scan_cancel cancel, void *context) {
     if (!index)
         return FFSSW_INVALID_ARGUMENT;
-    return boundary([&]() -> ffssw_status {
-        std::shared_ptr<ffssw_updates> updates;
-        {
-            std::lock_guard lock(index->mutex);
-            updates = index->updates;
-        }
-        return updates ? updates->refresh(*index, rebuild, cancel, context)
-                       : FFSSW_UNSUPPORTED;
-    });
+    return boundary([&] { return index->refresh(rebuild, cancel, context); });
 }
 extern "C" ffssw_status ffssw_refresh(ffssw_index *index,
                                               ffssw_scan_cancel cancel,
@@ -155,22 +148,16 @@ ffssw_get_generation(const ffssw_index *index,
         return FFSSW_INVALID_ARGUMENT;
     return boundary([&]() -> ffssw_status {
         std::lock_guard lock(index->mutex);
-        *out = index->generation;
+        const auto cursor = dynamic_cast<const ffssw::ntfs::NtfsSource *>(index->source.get())
+                                ? ffssw::ntfs::decode_token(index->token).value_or(ffssw_volume_cursor{})
+                                : ffssw_volume_cursor{};
+        *out = {cursor, index->generation.skipped, index->generation.generation,
+                index->generation.state};
         return FFSSW_OK;
     });
 }
 extern "C" ffssw_status ffssw_shutdown(ffssw_index *index) {
     if (!index)
         return FFSSW_INVALID_ARGUMENT;
-    return boundary([&]() -> ffssw_status {
-        std::shared_ptr<ffssw_updates> updates;
-        {
-            std::lock_guard lock(index->mutex);
-            updates = index->updates;
-        }
-        if (!updates)
-            return FFSSW_UNSUPPORTED;
-        updates->shutdown(*index);
-        return FFSSW_OK;
-    });
+    return boundary([&] { return index->shutdown(); });
 }

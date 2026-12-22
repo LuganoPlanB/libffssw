@@ -1,4 +1,5 @@
 #include "codec.h"
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 namespace ffssw::cache {
@@ -24,31 +25,41 @@ uint64_t checksum(std::span<const std::byte> b) {
     return v;
 }
 constexpr uint64_t magic = 0x3150414e5353574cull;
-constexpr uint32_t version = 2;
+// Earlier formats lacked provider, token-schema and name-policy bindings.
+constexpr uint32_t version = 3;
 constexpr size_t header = 80, record = 41;
+constexpr size_t token_limit = 4096;
 } // namespace
-std::vector<std::byte> encode(const Snapshot &s, Metadata m, size_t limit) {
+std::vector<std::byte> encode(const Snapshot &s, Binding binding, uint64_t skipped,
+                              std::span<const std::byte> token, size_t limit) {
+    limit = std::min(limit, checkpoint_limit);
+    if (token.empty() || token.size() > token_limit)
+        throw std::length_error("checkpoint token size");
     uint64_t units = 0;
     for (const auto &e : s.entries())
         units += e.name_length;
     const auto count = s.entries().size();
-    if (count > (SIZE_MAX - header) / record ||
-        units > (SIZE_MAX - header - count * record) / 2)
+    const size_t overhead = header + token.size();
+    if (count > (SIZE_MAX - overhead) / record ||
+        units > (SIZE_MAX - overhead - count * record) / 2)
         throw std::length_error("checkpoint size");
-    size_t total = header + count * record + size_t(units) * 2;
-    if (total > limit || count > (limit - total) / 128 ||
-        units > (limit - total - count * 128) / 2)
+    const size_t total = overhead + count * record + size_t(units) * 2;
+    if (total > limit || token.size() > limit - total ||
+        count > (limit - total - token.size()) / 128 ||
+        units > (limit - total - token.size() - count * 128) / 2)
         throw std::length_error("checkpoint exceeds restore memory limit");
     std::vector<std::byte> b;
-    b.reserve(header + count * record + size_t(units) * 2);
+    b.reserve(total);
     put(b, magic);
     put(b, version, 4);
     put(b, header, 4);
-    put(b, header + count * record + units * 2);
-    put(b, m.volume);
-    put(b, m.journal);
-    put(b, m.cursor);
-    put(b, m.skipped);
+    put(b, total);
+    put(b, binding.source);
+    put(b, binding.provider, 4);
+    put(b, binding.token_schema, 4);
+    put(b, binding.name_policy, 4);
+    put(b, token.size(), 4);
+    put(b, skipped);
     put(b, count);
     put(b, units);
     put(b, 0);
@@ -66,33 +77,40 @@ std::vector<std::byte> encode(const Snapshot &s, Metadata m, size_t limit) {
     for (EntryId id = 0; id < count; ++id)
         for (auto c : s.name(id))
             put(b, c, 2);
+    b.insert(b.end(), token.begin(), token.end());
     auto sum = checksum(b);
     for (unsigned i = 0; i < 8; ++i)
         b[72 + i] = std::byte((sum >> (8 * i)) & 255);
     return b;
 }
 std::expected<Checkpoint, Error> decode(std::span<const std::byte> b,
-                                        size_t limit) {
+                                        size_t limit, std::optional<Binding> expected) {
+    limit = std::min(limit, checkpoint_limit);
     if (b.size() > limit)
         return std::unexpected(Error::too_large);
     if (b.size() < header || get(b, 0) != magic || get(b, 8, 4) != version ||
         get(b, 12, 4) != header || get(b, 16) != b.size())
         return std::unexpected(Error::invalid);
-    if (checksum(b) != get(b, 72))
+    const Binding binding{get(b, 24), uint32_t(get(b, 32, 4)),
+                          uint32_t(get(b, 36, 4)), uint32_t(get(b, 40, 4))};
+    if (expected && binding != *expected)
         return std::unexpected(Error::invalid);
+    const size_t token_size = size_t(get(b, 44, 4));
+    if (!token_size || token_size > token_limit || token_size > b.size() - header)
+        return std::unexpected(Error::invalid);
+    const size_t payload_end = b.size() - token_size;
     auto count = get(b, 56), units = get(b, 64);
     if (!count || count > std::numeric_limits<EntryId>::max() ||
-        count > (b.size() - header) / record)
+        count > (payload_end - header) / record)
         return std::unexpected(Error::invalid);
     size_t names = header + size_t(count) * record;
-    if (units > (b.size() - names) / 2 || units * 2 != b.size() - names)
+    if (units > (payload_end - names) / 2 || units * 2 != payload_end - names ||
+        checksum(b) != get(b, 72))
         return std::unexpected(Error::invalid);
     // Bound input plus conservative allocation/validation working storage.
-    if (count > (limit - b.size()) / 128 ||
-        units > (limit - b.size() - size_t(count) * 128) / 2)
+    if (token_size > limit - b.size() || count > (limit - b.size() - token_size) / 128 ||
+        units > (limit - b.size() - token_size - size_t(count) * 128) / 2)
         return std::unexpected(Error::too_large);
-    if (get(b, 40) > uint64_t(INT64_MAX))
-        return std::unexpected(Error::invalid);
     std::vector<Entry> entries;
     entries.reserve(size_t(count));
     for (size_t p = header; p < names; p += record) {
@@ -106,39 +124,21 @@ std::expected<Checkpoint, Error> decode(std::span<const std::byte> b,
     }
     std::u16string arena;
     arena.reserve(size_t(units));
-    for (size_t p = names; p < b.size(); p += 2)
+    for (size_t p = names; p < payload_end; p += 2)
         arena.push_back(char16_t(get(b, p, 2)));
     uint64_t canonical = 0;
     for (size_t id = 0; id < entries.size(); ++id) {
         const auto &e = entries[id];
         if (e.name_offset != canonical || e.name_length > units - canonical)
             return std::unexpected(Error::invalid);
-        if ((!id && e.identity != ObjectKey{}) || (id && e.identity.high))
-            return std::unexpected(Error::invalid);
         canonical += e.name_length;
-        auto name = std::u16string_view(arena).substr(size_t(e.name_offset),
-                                                      e.name_length);
-        if (id &&
-            (e.identity.scope != get(b, 24) || name.empty() || name == u"." ||
-             name == u".." || name.find_first_of(u"\\/:") != name.npos ||
-             name.find(char16_t{}) != name.npos))
-            return std::unexpected(Error::invalid);
     }
     if (canonical != units)
         return std::unexpected(Error::invalid);
     auto snapshot = Snapshot::create(std::move(entries), std::move(arena));
     if (!snapshot)
         return std::unexpected(Error::invalid);
-    // Snapshot order groups equal basenames, including interleaved parents.
-    std::vector<EntryId> last_by_parent(snapshot->entries().size());
-    for (auto id : snapshot->ordered_ids()) {
-        auto parent = snapshot->entries()[id].parent;
-        auto previous = last_by_parent[parent];
-        if (previous && snapshot->name(previous) == snapshot->name(id))
-            return std::unexpected(Error::invalid);
-        last_by_parent[parent] = id;
-    }
-    return Checkpoint{std::move(*snapshot),
-                      {get(b, 24), get(b, 32), get(b, 40), get(b, 48)}};
+    auto token = b.last(token_size);
+    return Checkpoint{std::move(*snapshot), binding, get(b, 48), {token.begin(), token.end()}};
 }
 } // namespace ffssw::cache

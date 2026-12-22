@@ -1,8 +1,10 @@
-#include "restore.h"
+#include "file.h"
 #include <optional>
 #include <stdexcept>
 #include "core/handles.h"
+#include "windows/ntfs/checkpoint.h"
 #include "windows/ntfs/publication.h"
+#include "windows/ntfs/token.h"
 namespace {
 std::optional<std::filesystem::path> path(const uint16_t *p, size_t units) {
     if (!p || !units || units >= 32767)
@@ -41,18 +43,22 @@ extern "C" ffssw_status ffssw_checkpoint(const ffssw_index *index,
         if (!target)
             return FFSSW_INVALID_ARGUMENT;
         std::shared_ptr<const ffssw::Snapshot> snapshot;
-        ffssw_generation generation{};
+        std::optional<ffssw_volume_cursor> cursor;
+        uint64_t skipped{};
         {
             std::lock_guard lock(index->mutex);
+            if (index->generation.state != FFSSW_GENERATION_FRESH)
+                return FFSSW_STALE;
+            if (!index->source || !index->source->capabilities().resume ||
+                !dynamic_cast<const ffssw::ntfs::NtfsSource *>(index->source.get()))
+                return FFSSW_UNSUPPORTED;
             snapshot = index->snapshot;
-            generation = index->generation;
+            skipped = index->generation.skipped;
+            cursor = ffssw::ntfs::decode_token(index->token);
         }
-        if (generation.state != FFSSW_GENERATION_FRESH)
+        if (!cursor)
             return FFSSW_STALE;
-        auto bytes = ffssw::cache::encode(
-            *snapshot,
-            {generation.cursor.volume_serial, generation.cursor.journal_id,
-             uint64_t(generation.cursor.next_usn), generation.skipped});
+        auto bytes = ffssw::ntfs::encode_checkpoint(*snapshot, *cursor, skipped);
         auto result = ffssw::cache::write(*target, bytes);
         return result ? FFSSW_OK
                : result.error() == ffssw::cache::Error::unsafe_location
@@ -87,11 +93,10 @@ ffssw_restore_volume(uint16_t drive, const uint16_t *p, size_t units,
             return FFSSW_ACCESS_DENIED;
         auto io = std::make_shared<ffssw::ntfs::WindowsIo>();
         auto dirs = std::make_shared<ffssw::ntfs::WindowsDirectories>();
-        auto result =
-            ffssw::cache::restore(letter,
-                                      bytes ? std::span<const std::byte>(*bytes)
-                                            : std::span<const std::byte>{},
-                                      *io, *dirs, cancel, context);
+        auto result = ffssw::ntfs::restore(letter,
+                                           bytes ? std::span<const std::byte>(*bytes)
+                                                 : std::span<const std::byte>{},
+                                           *io, *dirs, cancel, context);
         if (!result)
             return result.error().code == ffssw::ntfs::Code::cancelled
                        ? FFSSW_CANCELLED

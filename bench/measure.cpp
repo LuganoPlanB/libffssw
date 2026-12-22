@@ -1,4 +1,5 @@
-#include "cache/restore.h"
+#include "cache/file.h"
+#include "windows/ntfs/checkpoint.h"
 #include "windows/name_policy.h"
 #include "corpus.h"
 #include "support/cache_directory.h"
@@ -118,7 +119,7 @@ std::wstring full_path(const Snapshot& snapshot, EntryId id) {
 void checkpoint_restore(const Snapshot& snapshot, MeasureIo& io) {
     std::vector<std::byte> encoded;
     try {
-        encoded = cache::encode(snapshot, {1, io.journal, 0, 0});
+        encoded = encode_checkpoint(snapshot, {1, io.journal, 0}, 0);
     } catch (const std::length_error&) {
         std::cout << "restore_unavailable checkpoint_size_limit\n";
         return;
@@ -131,7 +132,7 @@ void checkpoint_restore(const Snapshot& snapshot, MeasureIo& io) {
         const auto start = Clock::now();
         auto bytes = cache::read(path);
         CHECK(bytes);
-        auto restored = cache::restore(L'D', *bytes, io, io);
+        auto restored = restore(L'D', *bytes, io, io);
         const auto duration = elapsed(start);
         CHECK(restored && !restored->rebuilt);
         const auto& copy = *restored->view.snapshot;
@@ -147,6 +148,7 @@ void checkpoint_restore(const Snapshot& snapshot, MeasureIo& io) {
 
 void lifecycle(std::shared_ptr<const Snapshot> snapshot) {
     auto io = std::make_shared<MeasureIo>();
+    io->volume = 1;
     constexpr EntryId deepest_parent = 16;
     const auto entries = snapshot->searchable_entries().size();
     io->root_identity = {1, entries + 2, 0};

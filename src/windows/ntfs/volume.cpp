@@ -42,6 +42,15 @@ std::expected<size_t, Error> WindowsIo::control(HANDLE h, DWORD code, std::span<
     return bytes;
 }
 template <class T> static auto bytes(T &v) { return std::as_writable_bytes(std::span{&v, 1}); }
+std::expected<uint64_t, Error> volume_serial(Io &io, HANDLE handle) {
+    NTFS_VOLUME_DATA_BUFFER volume{};
+    auto got = io.control(handle, FSCTL_GET_NTFS_VOLUME_DATA, {}, bytes(volume));
+    if (!got)
+        return std::unexpected(got.error());
+    if (*got != sizeof(volume))
+        return std::unexpected(Error{Code::malformed});
+    return static_cast<uint64_t>(volume.VolumeSerialNumber.QuadPart);
+}
 std::expected<Inventory, Error> enumerate(wchar_t drive, Io &io, CancellationProbe cancel,
                                          void *context) {
     if (drive >= L'a' && drive <= L'z')
@@ -57,22 +66,19 @@ std::expected<Inventory, Error> enumerate(wchar_t drive, Io &io, CancellationPro
     VolumeHandle handle{windows::nullable_handle(*opened), CloseVolume{&io}};
     if (cancelled())
         return std::unexpected(Error{Code::cancelled});
-    NTFS_VOLUME_DATA_BUFFER volume{};
-    auto got = io.control(handle.get(), FSCTL_GET_NTFS_VOLUME_DATA, {}, bytes(volume));
+    const auto volume = volume_serial(io, handle.get());
     if (cancelled())
         return std::unexpected(Error{Code::cancelled});
-    if (!got)
-        return std::unexpected(got.error());
-    if (*got != sizeof(volume))
-        return std::unexpected(Error{Code::malformed});
+    if (!volume)
+        return std::unexpected(volume.error());
     USN_JOURNAL_DATA_V0 journal{};
-    got = io.control(handle.get(), FSCTL_QUERY_USN_JOURNAL, {}, bytes(journal));
+    auto got = io.control(handle.get(), FSCTL_QUERY_USN_JOURNAL, {}, bytes(journal));
     if (!got)
         return std::unexpected(got.error());
     if (*got != sizeof(journal) || journal.NextUsn < 0 || journal.FirstUsn > journal.NextUsn)
         return std::unexpected(Error{Code::malformed});
     Inventory inventory{
-        static_cast<uint64_t>(volume.VolumeSerialNumber.QuadPart),
+        *volume,
         {journal.UsnJournalID, {journal.FirstUsn}, {journal.NextUsn}, {journal.LowestValidUsn}},
         {}};
     MFT_ENUM_DATA_V0 request{};

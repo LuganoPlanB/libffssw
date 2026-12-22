@@ -48,7 +48,7 @@ struct Fixture : Io, DirectoryIo {
     std::vector<Event> events;
     std::vector<Record> records;
     int enums{}, lists{}, closes{};
-    uint64_t journal = 7;
+    uint64_t volume = 42, journal = 7;
     int64_t first = 0;
     bool stuck{}, fail{}, fail_enum{}, duplicate = true;
     bool churn{};
@@ -95,7 +95,7 @@ struct Fixture : Io, DirectoryIo {
         }
         if (code == FSCTL_GET_NTFS_VOLUME_DATA) {
             NTFS_VOLUME_DATA_BUFFER value{};
-            value.VolumeSerialNumber.QuadPart = 42;
+            value.VolumeSerialNumber.QuadPart = static_cast<LONGLONG>(volume);
             std::memcpy(out.data(), &value, sizeof(value));
             return sizeof(value);
         }

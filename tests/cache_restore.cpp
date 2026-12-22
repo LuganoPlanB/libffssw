@@ -1,7 +1,8 @@
 #include "support/journal_fixture.h"
 #include "windows/name_policy.h"
 #include "support/cache_directory.h"
-#include "cache/restore.h"
+#include "cache/file.h"
+#include "windows/ntfs/checkpoint.h"
 #include "windows/ntfs/publication.h"
 
 #include <chrono>
@@ -30,11 +31,11 @@ static void synthetic() {
     auto initial = open_volume(L'D', fixture, fixture);
     CHECK(initial);
     auto bytes =
-        cache::encode(*initial->snapshot, {42, 7, 0, initial->skipped});
-    CHECK(cache::decode(bytes));
+        encode_checkpoint(*initial->snapshot, {42, 7, 0}, initial->skipped);
+    CHECK(decode_checkpoint(bytes));
     bool too_large = false;
     try {
-        (void)cache::encode(*initial->snapshot, {42, 7, 0, initial->skipped},
+        (void)encode_checkpoint(*initial->snapshot, {42, 7, 0}, initial->skipped,
                             bytes.size());
     } catch (const std::length_error &) {
         too_large = true;
@@ -43,17 +44,17 @@ static void synthetic() {
     auto rootid = bytes;
     put(rootid, 80, uint64_t{42});
     seal(rootid);
-    CHECK(!cache::decode(rootid));
+    CHECK(!decode_checkpoint(rootid));
     auto high = bytes;
     put(high, 137, uint64_t{1});
     seal(high);
-    CHECK(!cache::decode(high));
+    CHECK(!decode_checkpoint(high));
     CatalogBuilder duplicate;
     CHECK(duplicate.add(0, {42, 1, 0}, u"same"));
     CHECK(duplicate.add(0, {42, 2, 0}, u"same"));
     auto duplicates = std::move(duplicate).freeze();
     CHECK(duplicates);
-    CHECK(!cache::decode(cache::encode(*duplicates, {42, 7, 0, 0})));
+    CHECK(!decode_checkpoint(encode_checkpoint(*duplicates, {42, 7, 0}, 0)));
     CatalogBuilder interleaved;
     CHECK(interleaved.add(0, {42, 10, 0}, u"A"));
     CHECK(interleaved.add(0, {42, 11, 0}, u"B"));
@@ -62,53 +63,53 @@ static void synthetic() {
     auto different = interleaved;
     auto distinct = std::move(different).freeze();
     CHECK(distinct);
-    CHECK(cache::decode(cache::encode(*distinct, {42, 7, 0, 0})));
+    CHECK(decode_checkpoint(encode_checkpoint(*distinct, {42, 7, 0}, 0)));
     CHECK(interleaved.add(1, {42, 23, 0}, u"same"));
     auto collision = std::move(interleaved).freeze();
     CHECK(collision);
-    CHECK(!cache::decode(cache::encode(*collision, {42, 7, 0, 0})));
+    CHECK(!decode_checkpoint(encode_checkpoint(*collision, {42, 7, 0}, 0)));
     auto damaged = bytes;
     damaged.back() ^= std::byte{1};
-    CHECK(!cache::decode(damaged));
+    CHECK(!decode_checkpoint(damaged));
     for (size_t size = 0; size < bytes.size(); ++size)
-        CHECK(!cache::decode(std::span(bytes).first(size)));
+        CHECK(!decode_checkpoint(std::span(bytes).first(size)));
     for (size_t offset : {size_t(8), size_t(16), size_t(56), size_t(64),
                           size_t(104), size_t(144), size_t(152), size_t(156)}) {
         auto bad = bytes;
         bad[offset] ^= std::byte{127};
         seal(bad);
-        CHECK(!cache::decode(bad));
+        CHECK(!decode_checkpoint(bad));
     }
     auto cycle = bytes;
     put(cycle, 156, uint32_t{1});
     seal(cycle);
-    CHECK(!cache::decode(cycle));
+    CHECK(!decode_checkpoint(cycle));
     auto badname = bytes;
     badname[160] = std::byte{'/'};
     seal(badname);
-    CHECK(!cache::decode(badname));
-    CHECK(!cache::decode(bytes, bytes.size()));
+    CHECK(!decode_checkpoint(badname));
+    CHECK(!decode_checkpoint(bytes, bytes.size()));
     fixture.pages[root].entries = {{u"new", {42, 20, 0}}};
     fixture.records[0].name = u"new";
     fixture.event(20, 5, u"new", USN_REASON_RENAME_NEW_NAME);
-    auto next = cache::restore(L'D', bytes, fixture, fixture);
+    auto next = restore(L'D', bytes, fixture, fixture);
     CHECK(next && !next->rebuilt);
     CHECK(next->view.snapshot->name(1) == u"new");
     auto swapped = bytes;
     put(swapped, 24, uint64_t{99});
     seal(swapped);
-    CHECK(cache::restore(L'D', swapped, fixture, fixture)->rebuilt);
+    CHECK(restore(L'D', swapped, fixture, fixture)->rebuilt);
     ++fixture.journal;
-    CHECK(cache::restore(L'D', bytes, fixture, fixture)->rebuilt);
+    CHECK(restore(L'D', bytes, fixture, fixture)->rebuilt);
     --fixture.journal;
     fixture.first = 100;
-    CHECK(cache::restore(L'D', bytes, fixture, fixture)->rebuilt);
+    CHECK(restore(L'D', bytes, fixture, fixture)->rebuilt);
     fixture.first = 0;
     auto future = bytes;
-    put(future, 40, uint64_t{200});
+    put(future, future.size() - 8, uint64_t{200});
     seal(future);
-    CHECK(cache::restore(L'D', future, fixture, fixture)->rebuilt);
-    CHECK(!cache::restore(L'D', bytes, fixture, fixture,
+    CHECK(restore(L'D', future, fixture, fixture)->rebuilt);
+    CHECK(!restore(L'D', bytes, fixture, fixture,
                           [](void *) { return 1; }));
     test::PrivateCacheDirectory dir{L"cache-restore-"};
     auto path = dir.path / L"snapshot";
@@ -169,13 +170,13 @@ static int benchmark() {
     auto a = Clock::now();
     auto corpus = bench::make_corpus(1000000, 42);
     auto b = Clock::now();
-    auto bytes = cache::encode(corpus.snapshot, {1, 7, 0, 0});
+    auto bytes = encode_checkpoint(corpus.snapshot, {1, 7, 0}, 0);
     CHECK(cache::write(file, bytes));
     auto c = Clock::now();
     auto readback = cache::read(file);
     auto d = Clock::now();
     CHECK(readback);
-    auto decoded = cache::decode(*readback);
+    auto decoded = decode_checkpoint(*readback);
     auto e = Clock::now();
     CHECK(decoded);
     CHECK(std::ranges::equal(corpus.snapshot.ordered_ids(),
@@ -228,7 +229,7 @@ static int live() {
     auto bytes = cache::read(file);
     auto b = Clock::now();
     CHECK(bytes);
-    auto restored = cache::restore(L'D', *bytes, *io, *dirs);
+    auto restored = restore(L'D', *bytes, *io, *dirs);
     CHECK(restored && !restored->rebuilt);
     auto c = Clock::now();
     auto fresh = open_volume(L'D', *io, *dirs);

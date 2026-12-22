@@ -188,6 +188,13 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
     if (!opened)
         return std::unexpected(opened.error());
     VolumeHandle handle{windows::nullable_handle(*opened), CloseVolume{&io}};
+    auto volume = volume_serial(io, handle.get());
+    if (cancelled())
+        return std::unexpected(Error{Code::cancelled});
+    if (!volume)
+        return std::unexpected(volume.error());
+    if (*volume != saved.view.volume)
+        return std::unexpected(Error{Code::io, ERROR_JOURNAL_ENTRY_DELETED});
     ReplayState candidate = saved;
     std::wstring root = L"\\\\?\\";
     root += drive;
