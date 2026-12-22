@@ -121,3 +121,94 @@ p50 was 0.0997 / 0.0990 ms and p95 was 0.1924 / 0.1763 ms.
 Fresh 1,000-file ingestion took 39.9917 / 36.3683 ms wall and 31.250 / 46.875 ms
 CPU with exact name parity and zero skips. No live NTFS journal, incremental
 update, persistence, or 10M cost is measured by this baseline.
+
+## Parallel scan decision, 2026-12-22 UTC
+
+Retain serial scanning for every query. There is no enabled parallel crossover
+or public experiment switch. The tested parallel prototype improves selective
+scans but regresses first-page latency and dense-result exhaustion beyond the
+paired baseline variation at both 100K and 1M entries. Candidate count alone
+cannot distinguish these workloads. A workload classifier or shared worker pool
+would be a separate experiment; neither is introduced here.
+
+The experiment used the unchanged L4 corpus, seed 42, seven term classes and page
+capacity 50 on the machine described in `measurements/machine.json`, in Release
+with the same compiler and flags. Requested worker counts were 2 and the hardware
+cap of 8. The baseline uses the actual C ABI serial cursor (one reader, zero
+background workers). Concurrency is one or two independently paged cursors; raw
+rows record the maximum latency until every cursor has its first page and until
+every cursor has exhausted and destroyed its cursor. This includes thread startup,
+scheduling, joins and cursor release. Output storage, matching options and expected
+ordered IDs are prepared before timing. Complete result vectors are compared
+exactly to the scalar result after timing; this is stronger than checksum-only
+validation. Corpus hashes and hit counts are retained in every row. The frozen
+L4 oracle and existing baseline checksums remain the reference.
+
+Each class and concurrency runs one unrecorded warmup round, then 30 alternating
+rounds of serial-A (variant 0), two workers (1), eight workers (2), serial-B (3).
+`workers` is requested workers; `granted_min/max` is the minimum/maximum actually
+reserved across the cursors in that batch. The global reservation cap remains 8;
+zero granted uses serial scanning. Concurrent cap trials therefore include a
+serial cursor competing with a parallel one. The min/max columns describe a
+batch, not the simultaneous sum. This asymmetry and first-page sensitivity argue
+against enabling the prototype.
+
+Raw samples: `measurements/parallel-100k.csv` and `parallel-1m.csv` (1,680 rows
+each). `parallel-summary.csv` has nearest-rank p50/p95, baseline min/max spread,
+CPU, memory and actual worker ranges for every class and concurrency. Recompute:
+
+```powershell
+python docs/measurements/summarize_parallel.py > docs/measurements/parallel-summary.csv
+```
+
+CPU is process kernel+user accounting including all readers and workers; short
+samples may be zero due to accounting granularity. Private usage is current
+process usage; peak working set is process lifetime peak, including expected IDs,
+output vectors, runtime allocations and earlier variants. Neither isolates worker
+allocation. The prototype reserves at most 128 result IDs per worker queue plus a
+128-ID local batch, excluding deque overhead, stacks and synchronization objects.
+There is no per-snapshot parallel index or refresh work: workers scan a pinned
+immutable generation, and all extra state exists only for a cursor lifetime.
+`build_ms` records unchanged corpus generation/validation/sort costs. NTFS update
+performance was not remeasured; removal leaves that implementation unchanged.
+
+The complete tested prototype, benchmark and deterministic concurrency tests are
+preserved as `measurements/parallel-prototype.zip` (containing `parallel-prototype.patch`) against base
+`051d2abe6d356fe9c3a15df173c80123d77fe3cf`. To reproduce, use a separate clean checkout
+at that base, extract the ZIP, apply the patch with `git apply`, configure/build Release, then run:
+
+```powershell
+./out/build/release/Release/winsearch_bench_parallel.exe 100000 parallel-100k.csv
+./out/build/release/Release/winsearch_bench_parallel.exe 1000000 parallel-1m.csv
+```
+
+The patch is a documented experiment artifact and is outside all build targets.
+`parallel_policy` verifies the retained serial behavior through the actual C ABI
+across all seven densities, tiny and normal pages, cancelled cursors and concurrent
+independent readers. Existing cursor/scalar tests retain the allocation, Unicode
+and lifetime checks. The archived `parallel_scan` test additionally checks blocked
+producer/consumer shutdown and ordered draining when the earliest range finishes
+last.
+
+Representative single-cursor p95 observations (milliseconds):
+
+| Entries / term | Serial-A / B first | 2 / 8 workers first | Serial-A / B all | 2 / 8 workers all |
+| --- | ---: | ---: | ---: | ---: |
+| 100K short/all-hit | 0.0118 / 0.0211 | 0.2362 / 0.3290 | 4.630 / 5.841 | 11.436 / 24.036 |
+| 1M short/all-hit | 0.0422 / 0.0343 | 0.3582 / 0.3355 | 157.938 / 166.649 | 177.675 / 287.593 |
+| 1M absent | 152.215 / 145.915 | 86.628 / 34.727 | 152.218 / 145.917 | 86.649 / 34.781 |
+
+These are local observations, not a general hardware claim. The first-page
+regression is substantial compared with either paired serial baseline, including
+on the larger corpus; throughput improvements on absent queries do not justify
+automatic dispatch for unknown match densities.
+
+At 1M, dense-query exhaustion p95 CPU was 140.625 / 171.875 ms for serial-A / B,
+250 ms for two workers and 703.125 ms for eight workers. Serial exhaustion ranges
+were 136.331–158.187 / 136.245–181.857 ms, versus 159.654–208.440 and
+236.293–294.834 ms for the prototypes. Private process usage across the 1M run
+was 114,696,192–123,535,360 bytes, with peak working set 123,858,944 bytes;
+100K peak was 17,227,776 bytes. Corpus build took 50.8798 / 906.933 ms at
+100K / 1M. Memory counters are process-level observations with the limitations
+above, not evidence that worker stacks cost nothing. All 3,360 measured batches
+completed exact ordered-vector checks (5,040 cursor scans), plus warmups.
