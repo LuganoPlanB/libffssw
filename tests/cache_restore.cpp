@@ -26,7 +26,8 @@ struct PrivateDir {
         LPWSTR sid{};
         CHECK(ConvertSidToStringSidW(
             reinterpret_cast<TOKEN_USER *>(data.data())->User.Sid, &sid));
-        std::wstring sddl = L"D:P(A;OICI;FA;;;" + std::wstring(sid) + L")";
+        // Elevated tokens may default to a group owner. Require the process user.
+        std::wstring sddl = L"O:" + std::wstring(sid) + L"D:P(A;OICI;FA;;;" + sid + L")";
         LocalFree(sid);
         PSECURITY_DESCRIPTOR sd{};
         CHECK(ConvertStringSecurityDescriptorToSecurityDescriptorW(
