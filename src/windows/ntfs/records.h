@@ -29,6 +29,9 @@ struct EnumerationPage {
     FileReferenceCursor next;
     std::vector<Record> records;
 };
+using CancellationProbe = int (*)(void *);
 // Supports USN_RECORD_V2 only; unknown versions fail the entire page.
-std::expected<EnumerationPage, Error> parse_enumeration(std::span<const std::byte>);
+std::expected<EnumerationPage, Error> parse_enumeration(std::span<const std::byte>,
+                                                       CancellationProbe = nullptr,
+                                                       void *context = nullptr);
 } // namespace ffssw::ntfs

@@ -68,7 +68,8 @@ struct Fixture : Io, DirectoryIo {
         }
         return FileIdentity{42, 5, 0};
     }
-    DirectoryPage list(const std::wstring &path) override {
+    std::expected<DirectoryPage, Error> list(const std::wstring &path, CancellationProbe,
+                                              void *) override {
         ++lists;
         auto result = pages[path];
         if (during) {

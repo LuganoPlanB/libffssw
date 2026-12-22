@@ -30,7 +30,8 @@ struct FakeDirectories : DirectoryIo {
     std::map<std::wstring, DirectoryPage> pages;
     FileIdentity root{42, 5, 0};
     std::expected<FileIdentity, Error> identity(const std::wstring &) override { return root; }
-    DirectoryPage list(const std::wstring &path) override {
+    std::expected<DirectoryPage, Error> list(const std::wstring &path, CancellationProbe,
+                                              void *) override {
         auto i = pages.find(path);
         return i == pages.end() ? DirectoryPage{{}, 0, true} : i->second;
     }

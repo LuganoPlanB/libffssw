@@ -206,6 +206,119 @@ static void partial_parents() {
     CHECK(paths(pin().get()) == fresh_paths);
     CHECK(paths(old.get()) == old_paths);
 }
+struct ReadGate {
+    std::promise<void> entered, released;
+    std::future<void> release = released.get_future();
+    bool timed_out{};
+
+    void hold() {
+        entered.set_value();
+        timed_out = release.wait_for(std::chrono::seconds(5)) != std::future_status::ready;
+    }
+};
+
+struct PublicationFixture : Fixture {
+    ReadGate *gate{};
+    int queries{};
+
+    std::expected<size_t, Error> control(HANDLE handle, DWORD code,
+                                         std::span<const std::byte> in,
+                                         std::span<std::byte> out) override {
+        if (code == FSCTL_READ_USN_JOURNAL && gate)
+            gate->hold();
+        if (code == FSCTL_QUERY_USN_JOURNAL)
+            ++queries;
+        return Fixture::control(handle, code, in, out);
+    }
+};
+
+static void cancel_publish() {
+    using namespace std::chrono_literals;
+    auto fixture = std::make_shared<PublicationFixture>();
+    const std::wstring root = L"\\\\?\\D:\\";
+    fixture->pages[root] = {{{u"old", {42, 20, 0}}}};
+    fixture->records = {{20, 5, {}, 0, u"old"}};
+    auto initial = reconcile(root, {42, {7, {}, {}, {}}, fixture->records}, *fixture);
+    CHECK(initial);
+    auto index = make_live_index(L'D', *initial, fixture, fixture);
+    auto pin = [&] {
+        return std::unique_ptr<ffssw_query, decltype(&ffssw_query_release)>(
+            query(index.get()), ffssw_query_release);
+    };
+    auto pinned = pin();
+    const auto saved = generation(index.get());
+    const std::set<std::u16string> old_paths{u"old"}, new_paths{u"new"};
+    auto check_preserved = [&](const ffssw_generation &before) {
+        const auto current = generation(index.get());
+        CHECK(current.generation == before.generation && current.skipped == before.skipped);
+        CHECK(current.cursor.volume_serial == before.cursor.volume_serial);
+        CHECK(current.cursor.journal_id == before.cursor.journal_id);
+        CHECK(current.cursor.next_usn == before.cursor.next_usn);
+    };
+
+    fixture->pages[root].entries[0].name = u"new";
+    fixture->records[0].name = u"new";
+    fixture->event(20, 5, u"new", USN_REASON_BASIC_INFO_CHANGE);
+    struct Probe {
+        ffssw_index *index;
+        PublicationFixture *source;
+    } probe{index.get(), fixture.get()};
+    CHECK(ffssw_refresh(index.get(), [](void *context) -> int {
+        auto &probe = *static_cast<Probe *>(context);
+        // Reading the generation from the probe must never require a lock the
+        // writer is holding.
+        generation(probe.index);
+        return probe.source->queries == 2;
+    }, &probe) == FFSSW_CANCELLED);
+    CHECK(fixture->queries == 2);
+    check_preserved(saved);
+    CHECK(paths(pin().get()) == old_paths);
+    CHECK(ffssw_refresh(index.get(), nullptr, nullptr) == FFSSW_OK);
+    const auto fresh = generation(index.get());
+    CHECK(fresh.generation == saved.generation + 1 && fresh.cursor.next_usn == 100);
+    CHECK(paths(pin().get()) == new_paths);
+    CHECK(paths(pinned.get()) == old_paths);
+
+    fixture->event(20, 5, u"new", USN_REASON_CLOSE);
+    const auto lists_before = fixture->lists;
+    ReadGate gate;
+    auto entered = gate.entered.get_future();
+    fixture->gate = &gate;
+    std::future<ffssw_status> writer, shutdown;
+    {
+        struct ReleaseRead {
+            std::promise<void> &signal;
+            ~ReleaseRead() { signal.set_value(); }
+        } release{gate.released};
+        writer = std::async(std::launch::async, [&] {
+            return ffssw_refresh(index.get(), nullptr, nullptr);
+        });
+        CHECK(entered.wait_for(2s) == std::future_status::ready);
+        shutdown = std::async(std::launch::async, [&] { return ffssw_shutdown(index.get()); });
+        const auto deadline = std::chrono::steady_clock::now() + 2s;
+        while (generation(index.get()).state != FFSSW_GENERATION_SHUTDOWN &&
+               std::chrono::steady_clock::now() < deadline)
+            std::this_thread::yield();
+        CHECK(generation(index.get()).state == FFSSW_GENERATION_SHUTDOWN);
+        CHECK(shutdown.wait_for(0s) == std::future_status::timeout);
+        CHECK(paths(pin().get()) == new_paths);
+    }
+    CHECK(writer.wait_for(2s) == std::future_status::ready);
+    CHECK(shutdown.wait_for(2s) == std::future_status::ready);
+    CHECK(writer.get() == FFSSW_SHUTDOWN && shutdown.get() == FFSSW_OK);
+    CHECK(!gate.timed_out);
+    check_preserved(fresh);
+    CHECK(generation(index.get()).state == FFSSW_GENERATION_SHUTDOWN);
+    CHECK(fixture->lists == lists_before);
+    CHECK(ffssw_refresh(index.get(), nullptr, nullptr) == FFSSW_SHUTDOWN);
+
+    bool cancelled = false;
+    fixture->during = [&] { cancelled = true; };
+    auto cancelled_view = reconcile(root, {42, {7, {}, {}, {}}, fixture->records}, *fixture,
+        [](void *context) -> int { return *static_cast<bool *>(context); }, &cancelled);
+    CHECK(cancelled);
+    CHECK(!cancelled_view && cancelled_view.error().code == Code::cancelled);
+}
 static int live() {
     wchar_t designated[8]{};
     if (GetEnvironmentVariableW(L"FFSSW_TEST_NTFS_DRIVE", designated, 8) !=
@@ -264,8 +377,12 @@ static int live() {
     ffssw_query_release(rebuilt);
     return 0;
 }
-int main(int argc, char **) {
+int main(int argc, char **argv) {
     try {
+        if (argc > 1 && std::string_view(argv[1]) == "--cancel-publish") {
+            cancel_publish();
+            return 0;
+        }
         if (argc > 1)
             return live();
         synthetic();

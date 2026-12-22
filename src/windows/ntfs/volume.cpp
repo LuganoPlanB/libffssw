@@ -47,17 +47,25 @@ struct Handle {
     ~Handle() { io.close(value); }
 };
 template <class T> static auto bytes(T &v) { return std::as_writable_bytes(std::span{&v, 1}); }
-std::expected<Inventory, Error> enumerate(wchar_t drive, Io &io) {
+std::expected<Inventory, Error> enumerate(wchar_t drive, Io &io, CancellationProbe cancel,
+                                         void *context) {
     if (drive >= L'a' && drive <= L'z')
         drive -= L'a' - L'A';
     if (drive < L'A' || drive > L'Z')
         return std::unexpected(Error{Code::invalid_argument});
+    const auto cancelled = [cancel, context] { return cancel && cancel(context); };
+    if (cancelled())
+        return std::unexpected(Error{Code::cancelled});
     auto opened = io.open(drive);
     if (!opened)
         return std::unexpected(opened.error());
     Handle handle{io, *opened};
+    if (cancelled())
+        return std::unexpected(Error{Code::cancelled});
     NTFS_VOLUME_DATA_BUFFER volume{};
     auto got = io.control(handle.value, FSCTL_GET_NTFS_VOLUME_DATA, {}, bytes(volume));
+    if (cancelled())
+        return std::unexpected(Error{Code::cancelled});
     if (!got)
         return std::unexpected(got.error());
     if (*got != sizeof(volume))
@@ -78,7 +86,11 @@ std::expected<Inventory, Error> enumerate(wchar_t drive, Io &io) {
     FileReferenceCursor continuation{};
     std::array<std::byte, 65536> buffer;
     for (;;) {
+        if (cancelled())
+            return std::unexpected(Error{Code::cancelled});
         got = io.control(handle.value, FSCTL_ENUM_USN_DATA, bytes(request), buffer);
+        if (cancelled())
+            return std::unexpected(Error{Code::cancelled});
         if (!got) {
             if (got.error().code == Code::end)
                 return inventory;
@@ -86,7 +98,7 @@ std::expected<Inventory, Error> enumerate(wchar_t drive, Io &io) {
         }
         if (*got > buffer.size())
             return std::unexpected(Error{Code::malformed});
-        auto page = parse_enumeration(std::span{buffer}.first(*got));
+        auto page = parse_enumeration(std::span{buffer}.first(*got), cancel, context);
         if (!page)
             return std::unexpected(page.error());
         if (page->next.value <= continuation.value)
