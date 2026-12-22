@@ -3,32 +3,56 @@
 
 #include <cstdint>
 #include <expected>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ffssw {
 using EntryId = std::uint32_t;
 inline constexpr EntryId root_id = 0;
 
-// Object identity is independent of the snapshot-local directory entry ID.
-struct FileIdentity {
-    std::uint64_t volume{};
+// The source defines the scope and the opaque object identifier within it.
+struct ObjectKey {
+    std::uint64_t scope{};
     std::uint64_t low{};
     std::uint64_t high{};
-    bool operator==(const FileIdentity&) const = default;
+    bool operator==(const ObjectKey&) const = default;
+};
+
+enum class EntryKind : std::uint64_t { unknown, root, file, directory, invalid };
+
+// Parent IDs address entry occurrences within a snapshot, including hard links.
+struct EntryKey {
+    EntryId parent;
+    std::u16string_view name;
+    bool operator==(const EntryKey&) const = default;
 };
 
 struct Entry {
-    FileIdentity identity;
-    std::uint64_t name_offset{};
+    static constexpr auto invalid_name_offset = (std::uint64_t{1} << 61) - 1;
+
+    constexpr Entry(ObjectKey object = {}, std::uint64_t offset = 0,
+                    std::uint32_t length = 0, EntryId parent_id = root_id,
+                    EntryKind entry_kind = EntryKind::unknown)
+        : identity(object), name_offset(offset < invalid_name_offset ? offset : invalid_name_offset),
+          kind(entry_kind <= EntryKind::directory ? entry_kind : EntryKind::invalid),
+          name_length(length), parent(parent_id) {}
+
+    ObjectKey identity;
+    // Reserve sentinels so out-of-range data cannot become a valid entry.
+    std::uint64_t name_offset : 61;
+    EntryKind kind : 3;
     std::uint32_t name_length{};
     EntryId parent{};
 };
+inline constexpr Entry root_entry{{}, 0, 0, root_id, EntryKind::root};
+static_assert(sizeof(Entry) == 40);
 
 enum class CatalogError { invalid_root, invalid_parent, cycle, invalid_name_range,
-                          too_large, invalid_id };
+                          too_large, invalid_id, invalid_kind, cancelled };
 struct PathCopy {
     std::size_t required; // includes terminating NUL
     bool copied;         // false leaves the supplied buffer untouched
@@ -45,6 +69,7 @@ public:
         return std::span{entries_}.subspan(1);
     }
     std::u16string_view name(EntryId id) const;
+    EntryKey key(EntryId id) const { return {entries_.at(id).parent, name(id)}; }
     std::span<const EntryId> ordered_ids() const noexcept { return ordered_ids_; }
     std::expected<PathCopy, CatalogError> copy_path(
         EntryId id, std::span<std::uint16_t> buffer) const;
@@ -56,16 +81,50 @@ private:
     std::vector<EntryId> ordered_ids_;
 };
 
+struct ScanCancellation {
+    int (*probe)(void*){};
+    void* context{};
+    bool requested() const { return probe && probe(context); }
+};
+
+struct BatchEntry {
+    ObjectKey object;
+    std::u16string_view name;
+    EntryKind kind{EntryKind::unknown};
+};
+
 class CatalogBuilder {
 public:
     CatalogBuilder();
     std::expected<EntryId, CatalogError> add(
-        EntryId parent, FileIdentity identity, std::u16string_view name);
-    std::expected<Snapshot, CatalogError> freeze() &&;
+        EntryId parent, ObjectKey identity, std::u16string_view name,
+        EntryKind kind = EntryKind::unknown);
+    // Borrow the batch and its names only for this call. Return the first ID.
+    std::expected<EntryId, CatalogError> append(
+        EntryId parent, std::span<const BatchEntry> batch, ScanCancellation cancel);
+    std::expected<Snapshot, CatalogError> freeze(ScanCancellation cancel = {}) &&;
 
 private:
     std::vector<Entry> entries_;
     std::u16string arena_;
 };
+
+// Let each adapter keep its own errors. A failed scan never reaches freeze.
+template <typename Scan, typename MapError>
+auto build_catalogue(Scan scan, ScanCancellation cancel, MapError map_error) {
+    CatalogBuilder builder;
+    auto scanned = scan(builder);
+    using Error = typename decltype(scanned)::error_type;
+    using Result = std::expected<std::shared_ptr<const Snapshot>, Error>;
+    if (!scanned)
+        return Result{std::unexpected(scanned.error())};
+    auto snapshot = std::move(builder).freeze(cancel);
+    if (!snapshot)
+        return Result{std::unexpected(map_error(snapshot.error()))};
+    auto candidate = std::make_shared<const Snapshot>(std::move(*snapshot));
+    if (cancel.requested())
+        return Result{std::unexpected(map_error(CatalogError::cancelled))};
+    return Result{std::move(candidate)};
+}
 }
 #endif

@@ -31,7 +31,8 @@ struct NativeSource final : Source {
             if (name != L"." && name != L"..") {
                 Item item;
                 for (auto unit : name) item.name.push_back(static_cast<char16_t>(unit));
-                item.directory = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+                item.kind = data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY
+                    ? EntryKind::directory : EntryKind::file;
                 item.reparse = (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
                 // Open the entry itself, never a reparse target, to preserve hard-link identity.
                 const auto entry_path = child_path(path, name);
@@ -56,41 +57,54 @@ struct NativeSource final : Source {
         }
     }
 };
+ffssw_status status(CatalogError error) {
+    return error == CatalogError::cancelled ? FFSSW_CANCELLED : FFSSW_INTERNAL_ERROR;
 }
-ffssw_status walk(const std::wstring& root, Source& source, ffssw_scan_cancel cancel,
-    void* context, std::shared_ptr<const Snapshot>& out, uint64_t& skipped) {
-    out.reset(); skipped = 0;
-    CatalogBuilder builder;
+std::expected<void, ffssw_status> scan(const std::wstring& root, Source& source,
+    CatalogBuilder& builder, ScanCancellation cancel, uint64_t& skipped) {
     struct Pending { std::wstring path; EntryId parent; };
     std::vector<Pending> pending{{root, root_id}};
+    std::vector<BatchEntry> batch;
     bool first = true;
     while (!pending.empty()) {
-        if (stopped(cancel, context)) return FFSSW_CANCELLED;
+        if (cancel.requested()) return std::unexpected(FFSSW_CANCELLED);
         auto current = std::move(pending.back()); pending.pop_back();
-        auto listing = source.list(current.path, cancel, context);
-        if (listing.cancelled) return FFSSW_CANCELLED;
-        if (stopped(cancel, context)) return FFSSW_CANCELLED;
+        auto listing = source.list(current.path, cancel.probe, cancel.context);
+        if (listing.cancelled || cancel.requested()) return std::unexpected(FFSSW_CANCELLED);
         if (listing.failed) {
-            if (first) return FFSSW_IO_ERROR;
+            if (first) return std::unexpected(FFSSW_IO_ERROR);
             ++skipped;
         }
         first = false;
         skipped += listing.skipped;
+        batch.clear();
         for (const auto& item : listing.items) {
-            if (stopped(cancel, context)) return FFSSW_CANCELLED;
-            auto id = builder.add(current.parent, item.identity, item.name);
-            if (!id) return FFSSW_INTERNAL_ERROR;
-            if (item.directory && item.reparse) ++skipped;
-            if (item.directory && !item.reparse) {
-                std::wstring name; for (auto unit : item.name) name.push_back(wchar_t(unit));
-                pending.push_back({child_path(current.path, name), *id});
-            }
+            if (cancel.requested()) return std::unexpected(FFSSW_CANCELLED);
+            batch.push_back({item.identity, item.name, item.kind});
+        }
+        auto first_id = builder.append(current.parent, batch, cancel);
+        if (!first_id) return std::unexpected(status(first_id.error()));
+        for (size_t offset = 0; offset < listing.items.size(); ++offset) {
+            if (cancel.requested()) return std::unexpected(FFSSW_CANCELLED);
+            const auto& item = listing.items[offset];
+            if (item.kind != EntryKind::directory) continue;
+            if (item.reparse) { ++skipped; continue; }
+            std::wstring name(item.name.begin(), item.name.end());
+            pending.push_back({child_path(current.path, name), *first_id + static_cast<EntryId>(offset)});
         }
     }
-    if (stopped(cancel, context)) return FFSSW_CANCELLED;
-    auto snapshot = std::move(builder).freeze();
-    if (!snapshot) return FFSSW_INTERNAL_ERROR;
-    out = std::make_shared<const Snapshot>(std::move(*snapshot));
+    return {};
+}
+}
+ffssw_status walk(const std::wstring& root, Source& source, ffssw_scan_cancel cancel,
+    void* context, std::shared_ptr<const Snapshot>& out, uint64_t& skipped) {
+    out.reset(); skipped = 0;
+    const ScanCancellation stop{cancel, context};
+    auto snapshot = build_catalogue([&](CatalogBuilder& builder) {
+        return scan(root, source, builder, stop, skipped);
+    }, stop, status);
+    if (!snapshot) return snapshot.error();
+    out = std::move(*snapshot);
     return skipped ? FFSSW_PARTIAL : FFSSW_OK;
 }
 }

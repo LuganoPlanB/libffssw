@@ -14,9 +14,10 @@ using namespace ffssw::ntfs;
         if (!(x))                                                                                  \
             throw std::runtime_error("check line " + std::to_string(__LINE__));                    \
     } while (false)
-static std::map<std::u16string, FileIdentity> paths(
-    const Snapshot &snapshot, EntryId subtree = root_id) {
-    std::map<std::u16string, FileIdentity> result;
+static std::map<std::u16string, ObjectKey> paths(
+    const Snapshot &snapshot, EntryId subtree = root_id,
+    const std::map<std::u16string, EntryKind> *expected_kinds = nullptr) {
+    std::map<std::u16string, ObjectKey> result;
     for (auto id : snapshot.ordered_ids()) {
         auto parent = snapshot.entries()[id].parent;
         while (parent != root_id && parent != subtree)
@@ -26,15 +27,20 @@ static std::map<std::u16string, FileIdentity> paths(
         CHECK(size);
         std::vector<uint16_t> buffer(size->required);
         CHECK(snapshot.copy_path(id, buffer));
-        result.emplace(std::u16string(buffer.begin(), buffer.end() - 1),
-                       snapshot.entries()[id].identity);
+        std::u16string path(buffer.begin(), buffer.end() - 1);
+        if (expected_kinds) {
+            const auto kind = expected_kinds->find(path);
+            if (kind != expected_kinds->end())
+                CHECK(snapshot.entries()[id].kind == kind->second);
+        }
+        result.emplace(std::move(path), snapshot.entries()[id].identity);
     }
     return result;
 }
 struct FakeDirectories : DirectoryIo {
     std::map<std::wstring, DirectoryPage> pages;
-    FileIdentity root{42, 5, 0};
-    std::expected<FileIdentity, Error> identity(const std::wstring &) override { return root; }
+    ObjectKey root{42, 5, 0};
+    std::expected<ObjectKey, Error> identity(const std::wstring &) override { return root; }
     std::expected<DirectoryPage, Error> list(const std::wstring &path, CancellationProbe,
                                               void *) override {
         auto i = pages.find(path);
@@ -63,9 +69,9 @@ static int synthetic() {
     auto volume_result = open_volume(L'D', unsupported_volume, source);
     CHECK(!volume_result && volume_result.error().code == Code::unsupported &&
           unsupported_volume.controls == 1 && unsupported_volume.closed == 1);
-    source.pages[L"root"] = {{{u"A", {42, 10, 0}, true, false}, {u"B", {42, 11, 0}, true, false}}};
-    source.pages[L"root\\A"] = {{{u"x", {42, 0x1234000000000014, 0}, false, false}}};
-    source.pages[L"root\\B"] = {{{u"y", {42, 0x1234000000000014, 0}, false, false}}};
+    source.pages[L"root"] = {{{u"A", {42, 10, 0}, EntryKind::directory, false}, {u"B", {42, 11, 0}, EntryKind::directory, false}}};
+    source.pages[L"root\\A"] = {{{u"x", {42, 0x1234000000000014, 0}, EntryKind::file, false}}};
+    source.pages[L"root\\B"] = {{{u"y", {42, 0x1234000000000014, 0}, EntryKind::file, false}}};
     auto result = reconcile(L"root", inventory, source);
     CHECK(result && !result->skipped && result->journal.next.value == 20);
     auto manifest = paths(*result->snapshot);
@@ -95,7 +101,7 @@ static int synthetic() {
     invalid.pages[L"root"].entries[0].name = u"..";
     CHECK(!reconcile(L"root", inventory, invalid));
     auto foreign = source;
-    foreign.root.volume = 99;
+    foreign.root.scope = 99;
     CHECK(!reconcile(L"root", inventory, foreign));
     auto duplicate = inventory;
     duplicate.records.push_back(duplicate.records.back());
@@ -159,12 +165,15 @@ static int live(bool pipe_mode, bool benchmark = false) {
             CHECK(first.good() && second.good());
         }
     }
-    std::map<std::u16string, FileIdentity> expected;
+    std::map<std::u16string, ObjectKey> expected;
+    std::map<std::u16string, EntryKind> expected_kinds;
     const auto prefix = fixture.lexically_relative(L"D:\\").u16string() + u"\\";
     for (const auto &item : fs::recursive_directory_iterator(fixture)) {
         auto id = directories.identity(item.path().wstring());
         CHECK(id);
-        expected.emplace(item.path().lexically_relative(L"D:\\").u16string(), *id);
+        auto path = item.path().lexically_relative(L"D:\\").u16string();
+        expected_kinds.emplace(path, item.is_directory() ? EntryKind::directory : EntryKind::file);
+        expected.emplace(std::move(path), *id);
     }
     CHECK(expected.size() == (benchmark ? 135 : 7));
     CHECK(expected.at(prefix + u"A\\x.txt") == expected.at(prefix + u"B\\y.txt"));
@@ -174,7 +183,7 @@ static int live(bool pipe_mode, bool benchmark = false) {
                   << " native=" << result.error().native << '\n';
         return 1;
     }
-    std::map<std::u16string, FileIdentity> actual;
+    std::map<std::u16string, ObjectKey> actual;
     EntryId subtree = root_id;
     if (benchmark) {
         const auto basename = fixture.filename().u16string();
@@ -190,7 +199,7 @@ static int live(bool pipe_mode, bool benchmark = false) {
         }
         CHECK(subtree != root_id);
     }
-    for (auto &[path, id] : paths(*result->snapshot, subtree))
+    for (auto &[path, id] : paths(*result->snapshot, subtree, &expected_kinds))
         if (path.starts_with(prefix))
             actual.emplace(path, id);
     CHECK(actual == expected);

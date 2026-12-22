@@ -35,11 +35,11 @@ using namespace ffssw;
 
 int main() {
     CatalogBuilder builder;
-    CHECK(builder.add(0, {}, u"A"));
-    CHECK(builder.add(0, {}, u"B"));
+    CHECK(builder.add(0, {1, 1, 0}, u"A", EntryKind::directory));
+    CHECK(builder.add(0, {1, 2, 0}, u"B", EntryKind::directory));
     CHECK(builder.add(1, {1, 2, 3}, u"a.txt"));
     CHECK(builder.add(2, {1, 2, 3}, u"a.txt"));
-    CHECK(builder.add(1, {}, u"A.txt"));
+    CHECK(builder.add(1, {1, 3, 0}, u"A.txt"));
     auto snapshot = std::move(builder).freeze();
     CHECK(snapshot);
     auto shared = std::make_shared<const Snapshot>(std::move(*snapshot));

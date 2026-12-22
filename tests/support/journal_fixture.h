@@ -56,17 +56,17 @@ struct Fixture : Io, DirectoryIo {
         return reinterpret_cast<HANDLE>(1);
     }
     void close(HANDLE) noexcept override { ++closes; }
-    std::expected<FileIdentity, Error>
+    std::expected<ObjectKey, Error>
     identity(const std::wstring &path) override {
         auto slash = path.find_last_of(L'\\');
         if (slash != path.npos && slash + 1 < path.size()) {
             auto name = path.substr(slash + 1);
             if (name == L"A" || name == L"C")
-                return FileIdentity{42, 10, 0};
+                return ObjectKey{42, 10, 0};
             if (name == L"B")
-                return FileIdentity{42, 11, 0};
+                return ObjectKey{42, 11, 0};
         }
-        return FileIdentity{42, 5, 0};
+        return ObjectKey{42, 5, 0};
     }
     std::expected<DirectoryPage, Error> list(const std::wstring &path, CancellationProbe,
                                               void *) override {
@@ -135,8 +135,8 @@ struct Fixture : Io, DirectoryIo {
                           reason});
     }
 };
-static std::map<std::u16string, FileIdentity> manifest(const Snapshot &s) {
-    std::map<std::u16string, FileIdentity> result;
+static std::map<std::u16string, ObjectKey> manifest(const Snapshot &s) {
+    std::map<std::u16string, ObjectKey> result;
     for (auto id : s.ordered_ids()) {
         auto size = s.copy_path(id, {});
         CHECK(size);

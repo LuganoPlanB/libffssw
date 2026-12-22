@@ -33,8 +33,8 @@ struct Fake final : ffssw::folder::Source {
         if (deny_root || calls > 1) return {{}, true};
         // A reparse cycle must never cause another list call. Gone represents a
         // directory removed after the parent's enumeration, denied a denial.
-        return {{{u"denied", {}, true, false}, {u"gone", {}, true, false},
-            {u"cycle", {}, true, true}, {u"readable", {}, false, false}}, false};
+        return {{{u"denied", {}, ffssw::EntryKind::directory, false}, {u"gone", {}, ffssw::EntryKind::directory, false},
+            {u"cycle", {}, ffssw::EntryKind::directory, true}, {u"readable", {}, ffssw::EntryKind::file, false}}, false};
     }
 };
 std::set<std::u16string> paths(ffssw_index* index) {
@@ -83,8 +83,12 @@ int main() {
         ffssw_index* index{}; uint64_t skipped{};
         check(ffssw_open_folder(input.data(), input.size(), nullptr, nullptr, &index, &skipped) == FFSSW_OK);
         check(skipped == 0 && paths(index) == expected);
-        ffssw::FileIdentity alpha{}, second{};
+        ffssw::ObjectKey alpha{}, second{};
         for (auto id : index->snapshot->ordered_ids()) {
+            const auto name = index->snapshot->name(id);
+            const bool directory = name == u"nested space" || name == u"long-directory-component";
+            check(index->snapshot->entries()[id].kind ==
+                  (directory ? ffssw::EntryKind::directory : ffssw::EntryKind::file));
             if (index->snapshot->name(id) == u"alpha") alpha = index->snapshot->entries()[id].identity;
             if (index->snapshot->name(id) == u"second") second = index->snapshot->entries()[id].identity;
         }

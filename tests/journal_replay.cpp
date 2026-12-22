@@ -2,7 +2,7 @@
 static void run() {
     Fixture f;
     const std::wstring root = L"\\\\?\\D:\\";
-    f.pages[root] = {{{u"A", {42, 10, 0}, true}, {u"B", {42, 11, 0}, true}}};
+    f.pages[root] = {{{u"A", {42, 10, 0}, EntryKind::directory}, {u"B", {42, 11, 0}, EntryKind::directory}}};
     f.pages[root + L"A"] = {};
     f.pages[root + L"B"] = {};
     f.records = {{10, 5, {}, FILE_ATTRIBUTE_DIRECTORY, u"A"},
@@ -22,7 +22,7 @@ static void run() {
               manifest(*next->view.snapshot));
         state = std::move(*next);
     };
-    f.pages[root + L"A"].entries = {{u"x", {42, 20, 0}}};
+    f.pages[root + L"A"].entries = {{u"x", {42, 20, 0}, EntryKind::file}};
     f.records.push_back({20, 10, {}, 0, u"x"});
     f.event(20, 10, u"x", USN_REASON_FILE_CREATE);
     auto lists_before = f.lists;
@@ -45,6 +45,10 @@ static void run() {
     checkpoint();
     CHECK(manifest(*state.view.snapshot).contains(u"A\\z"));
     CHECK(!manifest(*state.view.snapshot).contains(u"B\\y"));
+    for (auto id : state.view.snapshot->ordered_ids()) {
+        const auto kind = state.view.snapshot->name(id) == u"z" ? EntryKind::file : EntryKind::directory;
+        CHECK(state.view.snapshot->entries()[id].kind == kind);
+    }
     // Full reference reuse: old incarnation is deleted and replaced in one
     // batch.
     auto before_enums = f.enums;
@@ -157,7 +161,7 @@ static int live() {
         auto next = replay(L'D', state, io, directories);
         CHECK(next);
         auto all = manifest(*next->view.snapshot);
-        std::map<std::u16string, FileIdentity> actual, expected;
+        std::map<std::u16string, ObjectKey> actual, expected;
         auto prefix = root.lexically_relative(L"D:/").u16string();
         std::replace(prefix.begin(), prefix.end(), u'/', u'\\');
         prefix += u'\\';

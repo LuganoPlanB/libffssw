@@ -38,7 +38,7 @@ parents(std::shared_ptr<const Snapshot> owner,
         return std::unexpected(Error{Code::cancelled});
     const auto &old = *owner;
     auto root_identity = directories.identity(root);
-    if (!root_identity || root_identity->volume != volume ||
+    if (!root_identity || root_identity->scope != volume ||
         root_identity->high)
         return std::unexpected(Error{Code::malformed});
     if (affected.empty())
@@ -76,7 +76,7 @@ parents(std::shared_ptr<const Snapshot> owner,
                 path += static_cast<wchar_t>(units[i]);
         }
         auto identity = directories.identity(path);
-        if (!identity || *identity != FileIdentity{volume, file, 0})
+        if (!identity || *identity != ObjectKey{volume, file, 0})
             return std::unexpected(Error{Code::unsupported});
         auto page = directories.list(path, cancel, context);
         if (!page)
@@ -91,7 +91,7 @@ parents(std::shared_ptr<const Snapshot> owner,
             incomplete = true;
             continue;
         }
-        std::map<std::u16string_view, FileIdentity> known_children;
+        std::map<std::u16string_view, ObjectKey> known_children;
         for (auto id : children[parent]) {
             if (cancelled())
                 return std::unexpected(Error{Code::cancelled});
@@ -101,12 +101,12 @@ parents(std::shared_ptr<const Snapshot> owner,
         for (const auto &item : page->entries) {
             if (cancelled())
                 return std::unexpected(Error{Code::cancelled});
-            if (item.identity.volume != volume || item.identity.high ||
+            if (item.identity.scope != volume || item.identity.high ||
                 item.name.empty() || item.name == u"." || item.name == u".." ||
                 item.name.find_first_of(u"\\/:") != item.name.npos ||
                 item.name.find(u'\0') != item.name.npos)
                 return std::unexpected(Error{Code::malformed});
-            if (item.directory) {
+            if (item.kind == EntryKind::directory) {
                 auto known = known_children.find(item.name);
                 if (known == known_children.end() ||
                     known->second != item.identity)
@@ -140,7 +140,7 @@ parents(std::shared_ptr<const Snapshot> owner,
                 if (!names.insert(item.name).second)
                     return std::unexpected(Error{Code::malformed});
                 auto added =
-                    builder.add(mapped.at(parent), item.identity, item.name);
+                    builder.add(mapped.at(parent), item.identity, item.name, item.kind);
                 if (!added)
                     return std::unexpected(Error{Code::malformed});
                 auto found = old_names.find(item.name);
@@ -158,7 +158,7 @@ parents(std::shared_ptr<const Snapshot> owner,
                     return std::unexpected(Error{Code::cancelled});
                 auto added =
                     builder.add(mapped.at(parent), old.entries()[id].identity,
-                                old.name(id));
+                                old.name(id), old.entries()[id].kind);
                 if (!added)
                     return std::unexpected(Error{Code::malformed});
                 mapped[id] = *added;
@@ -166,13 +166,10 @@ parents(std::shared_ptr<const Snapshot> owner,
             }
         }
     }
-    if (cancelled())
-        return std::unexpected(Error{Code::cancelled});
-    auto frozen = std::move(builder).freeze();
+    auto frozen = std::move(builder).freeze({cancel, context});
     if (!frozen)
-        return std::unexpected(Error{Code::malformed});
-    if (cancelled())
-        return std::unexpected(Error{Code::cancelled});
+        return std::unexpected(Error{frozen.error() == CatalogError::cancelled
+                                         ? Code::cancelled : Code::malformed});
     return std::make_shared<const Snapshot>(std::move(*frozen));
 }
 } // namespace
