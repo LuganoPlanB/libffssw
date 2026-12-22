@@ -1,4 +1,5 @@
 #include "support/journal_fixture.h"
+#include "support/live_fixture.h"
 #include "windows/ntfs/publication.h"
 #include <atomic>
 #include <chrono>
@@ -321,26 +322,15 @@ static void cancel_publish() {
     CHECK(!cancelled_view && cancelled_view.error().code == Code::cancelled);
 }
 static int live() {
-    wchar_t designated[8]{};
-    if (GetEnvironmentVariableW(L"FFSSW_TEST_NTFS_DRIVE", designated, 8) !=
-            1 ||
-        designated[0] != L'D')
+    if (!test::live_requested())
         return 77;
     namespace fs = std::filesystem;
-    auto root = fs::path(L"D:/libwinsearch-fixture") /
-                (L"publish-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
-                 std::to_wstring(GetTickCount64()));
-    CHECK(fs::create_directory(root));
-    struct Cleanup {
-        fs::path path;
-        ~Cleanup() {
-            std::error_code ec;
-            fs::remove_all(path, ec);
-        }
-    } cleanup{root};
+    test::LiveFixture owned{L"publish"};
+    const auto &root = owned.path;
     {
         std::ofstream file(root / "old");
         file << "x";
+        CHECK(file.good());
     }
     auto io = std::make_shared<test_pipe::PipeIo>();
     auto dirs = std::make_shared<WindowsDirectories>();

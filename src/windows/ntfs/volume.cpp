@@ -85,7 +85,7 @@ std::expected<Inventory, Error> enumerate(wchar_t drive, Io &io, CancellationPro
     request.LowUsn = 0;
     request.HighUsn = std::numeric_limits<int64_t>::max();
     FileReferenceCursor continuation{};
-    std::array<std::byte, 65536> buffer;
+    std::array<std::byte, record_page_limit> buffer;
     for (;;) {
         if (cancelled())
             return std::unexpected(Error{Code::cancelled});

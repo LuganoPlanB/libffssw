@@ -7,9 +7,10 @@ the following commands from the repository root.
 ctest --preset debug --output-on-failure --no-tests=error -R 'ntfs_|journal_|cache_'
 ```
 
-Four tests need a disposable NTFS volume. They return skip code 77 unless you
-set `FFSSW_TEST_NTFS_DRIVE=D`. A skipped test tells you nothing about live
-volume access.
+Four live correctness tests and the `bench_fixture_live` benchmark require a
+disposable NTFS volume. They return skip code 77 unless you set
+`FFSSW_TEST_NTFS_DRIVE=D`. Use the live runner script to require execution
+of all four correctness tests.
 
 ## What you can test without a volume
 
@@ -27,11 +28,21 @@ volume access.
   compares reading and validating a checkpoint with building the million-entry
   seed-42 corpus. The numbers describe one process with an uncontrolled disk
   cache. They can't establish a general speedup.
+- `decoder_properties` checks synthetic USN pages and checkpoints with four
+  fixed seeds. The default corpus runs 32 seeded cases. The weekly hosted
+  Release job runs 512 with the same seeds. Failures report the seed and trial.
+
+```powershell
+ctest --preset debug --output-on-failure --no-tests=error -V -R '^decoder_properties$'
+$env:FFSSW_TEST_DECODER_EXTENDED = '1'
+ctest --preset release --output-on-failure --no-tests=error -V -R '^decoder_properties$'
+Remove-Item Env:FFSSW_TEST_DECODER_EXTENDED
+```
 
 ## Run the four live tests
 
 Use a disposable NTFS drive mounted at `D:` with an active USN journal and a
-writable `D:\libwinsearch-fixture` directory. **Never use a system drive.**
+writable `D:\libwinsearch-fixture` directory with no reparse point. **Never use a system drive.**
 The tests create their own subdirectories and remove only those they created.
 The helper can see metadata across the volume, including names outside the
 fixture directory.
@@ -56,13 +67,34 @@ the repository root.
 
 ```powershell
 $env:FFSSW_TEST_NTFS_DRIVE = 'D'
-ctest --preset debug --output-on-failure --no-tests=error -V -R '^(ntfs_inventory_live|journal_replay_live|journal_live_ntfs|cache_restore_live)$'
+pwsh -NoProfile -File tests/run-live-ntfs.ps1 -Preset debug
 Remove-Item Env:FFSSW_TEST_NTFS_DRIVE
 ```
+
+The script checks the read-only reader, active journal, fixture volume identity
+and write access before running CTest. A missing prerequisite or skipped
+correctness test fails the lane. The test
+`ntfs_live_preflight_missing_reader` exercises the missing-reader path without
+accessing D:.
+
+On a Release build, run the separate live benchmark with
+`ctest --preset release --output-on-failure --no-tests=error -V -R '^bench_fixture_live$'`
+while the same drive authorization and reader are available.
 
 The helper waits indefinitely between clients. Stop it with Ctrl+C when
 you're done or send a shutdown request. Only the helper needs administrator
 rights for these tests. The project never installs a service.
+
+## Configure the trusted GitHub runner
+
+The manually dispatched
+[Live NTFS tests workflow](https://github.com/LuganoPlanB/libffssw/blob/main/.github/workflows/ntfs-live.yml)
+runs on the protected default branch. Before dispatching, administrators must
+allowlist this workflow on that branch in the dedicated `ntfs-live` runner
+group, restrict the `ntfs-live` environment to the protected default branch,
+and label the disposable Windows x64 runner `ntfs-disposable-d`. Keep pull
+request workflows out of that runner group. Provision the volume, fixture
+directory and approved read-only reader separately from the workflow.
 
 ## Read the results
 

@@ -1,4 +1,5 @@
 #include "support/journal_fixture.h"
+#include "support/live_fixture.h"
 static void run() {
     Fixture f;
     const std::wstring root = L"\\\\?\\D:\\";
@@ -128,27 +129,15 @@ static void run() {
                  "gap, failures, cancellation PASS\n";
 }
 static int live() {
-    wchar_t designated[8]{};
-    if (GetEnvironmentVariableW(L"FFSSW_TEST_NTFS_DRIVE", designated, 8) !=
-            1 ||
-        designated[0] != L'D') {
+    if (!test::live_requested()) {
         std::cout << "SKIP: designated D: required\n";
         return 77;
     }
     namespace fs = std::filesystem;
-    auto root = fs::path(L"D:/libwinsearch-fixture") /
-                (L"journal-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
-                 std::to_wstring(GetTickCount64()));
-    CHECK(fs::create_directory(root));
-    struct Cleanup {
-        fs::path path;
-        ~Cleanup() {
-            std::error_code ec;
-            fs::remove_all(path, ec);
-        }
-    } cleanup{root};
-    fs::create_directory(root / "A");
-    fs::create_directory(root / "B");
+    test::LiveFixture owned{L"journal"};
+    const auto &root = owned.path;
+    CHECK(fs::create_directory(root / "A"));
+    CHECK(fs::create_directory(root / "B"));
     test_pipe::PipeIo io;
     WindowsDirectories directories;
     auto inventory = enumerate(L'D', io);
@@ -176,21 +165,23 @@ static int live() {
             expected.emplace(std::move(relative), *identity);
         }
         CHECK(actual == expected);
-        std::cout << "LIVE checkpoint=" << next->view.journal.next.value
-                  << " fixture=" << actual.size()
+        std::cout << "LIVE fixture=" << actual.size()
                   << " skipped_volume=" << next->view.skipped << '\n';
         state = std::move(*next);
     };
     {
         std::ofstream file(root / "A/x");
         file << "x";
+        CHECK(file.good());
     }
     checkpoint();
     fs::create_hard_link(root / "A/x", root / "B/y");
     checkpoint();
     fs::rename(root / "A/x", root / "A/z");
     checkpoint();
-    fs::remove(root / "B/y");
+    CHECK(fs::remove(root / "B/y"));
+    checkpoint();
+    CHECK(fs::remove(root / "A/z"));
     checkpoint();
     return 0;
 }

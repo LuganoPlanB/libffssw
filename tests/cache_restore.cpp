@@ -1,6 +1,8 @@
 #include "support/journal_fixture.h"
+#include "support/live_fixture.h"
 #include "windows/name_policy.h"
 #include "support/cache_directory.h"
+#include "support/cache_fixture.h"
 #include "cache/file.h"
 #include "windows/ntfs/checkpoint.h"
 #include "windows/ntfs/publication.h"
@@ -13,15 +15,6 @@ namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 static double ms(Clock::time_point a, Clock::time_point b) {
     return std::chrono::duration<double, std::milli>(b - a).count();
-}
-static void seal(std::vector<std::byte> &bytes) {
-    std::fill(bytes.begin() + 72, bytes.begin() + 80, std::byte{});
-    uint64_t hash = 14695981039346656037ull;
-    for (auto c : bytes) {
-        hash ^= std::to_integer<unsigned>(c);
-        hash *= 1099511628211ull;
-    }
-    put(bytes, 72, hash);
 }
 static void synthetic() {
     Fixture fixture;
@@ -43,11 +36,11 @@ static void synthetic() {
     CHECK(too_large);
     auto rootid = bytes;
     put(rootid, 80, uint64_t{42});
-    seal(rootid);
+    test::seal_checkpoint(rootid);
     CHECK(!decode_checkpoint(rootid));
     auto high = bytes;
     put(high, 137, uint64_t{1});
-    seal(high);
+    test::seal_checkpoint(high);
     CHECK(!decode_checkpoint(high));
     CatalogBuilder duplicate;
     CHECK(duplicate.add(0, {42, 1, 0}, u"same"));
@@ -77,16 +70,16 @@ static void synthetic() {
                           size_t(104), size_t(144), size_t(152), size_t(156)}) {
         auto bad = bytes;
         bad[offset] ^= std::byte{127};
-        seal(bad);
+        test::seal_checkpoint(bad);
         CHECK(!decode_checkpoint(bad));
     }
     auto cycle = bytes;
     put(cycle, 156, uint32_t{1});
-    seal(cycle);
+    test::seal_checkpoint(cycle);
     CHECK(!decode_checkpoint(cycle));
     auto badname = bytes;
     badname[160] = std::byte{'/'};
-    seal(badname);
+    test::seal_checkpoint(badname);
     CHECK(!decode_checkpoint(badname));
     CHECK(!decode_checkpoint(bytes, bytes.size()));
     fixture.pages[root].entries = {{u"new", {42, 20, 0}}};
@@ -97,7 +90,7 @@ static void synthetic() {
     CHECK(next->view.snapshot->name(1) == u"new");
     auto swapped = bytes;
     put(swapped, 24, uint64_t{99});
-    seal(swapped);
+    test::seal_checkpoint(swapped);
     CHECK(restore(L'D', swapped, fixture, fixture)->rebuilt);
     ++fixture.journal;
     CHECK(restore(L'D', bytes, fixture, fixture)->rebuilt);
@@ -107,7 +100,7 @@ static void synthetic() {
     fixture.first = 0;
     auto future = bytes;
     put(future, future.size() - 8, uint64_t{200});
-    seal(future);
+    test::seal_checkpoint(future);
     CHECK(restore(L'D', future, fixture, fixture)->rebuilt);
     CHECK(!restore(L'D', bytes, fixture, fixture,
                           [](void *) { return 1; }));
@@ -190,40 +183,30 @@ static int benchmark() {
     return 0;
 }
 static int live() {
-    wchar_t designated[8]{};
-    if (GetEnvironmentVariableW(L"FFSSW_TEST_NTFS_DRIVE", designated, 8) !=
-            1 ||
-        designated[0] != L'D')
+    if (!test::live_requested())
         return 77;
-    auto root = fs::path(L"D:/libwinsearch-fixture") /
-                (L"cache-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
-                 std::to_wstring(GetTickCount64()));
-    CHECK(fs::create_directory(root));
-    struct Cleanup {
-        fs::path p;
-        ~Cleanup() {
-            std::error_code ec;
-            fs::remove_all(p, ec);
-        }
-    } cleanup{root};
+    test::LiveFixture owned{L"cache"};
+    const auto &root = owned.path;
     {
         std::ofstream f(root / L"old");
         f << "x";
+        CHECK(f.good());
     }
     auto io = std::make_shared<test_pipe::PipeIo>();
     auto dirs = std::make_shared<WindowsDirectories>();
-    auto initial = open_volume(L'D', *io, *dirs);
-    CHECK(initial);
-    auto caught = replay(L'D', {*initial}, *io, *dirs);
-    CHECK(caught);
-    auto index = make_live_index(L'D', caught->view, io, dirs);
-    index->generation.state = FFSSW_GENERATION_FRESH;
-    test::PrivateCacheDirectory dir{L"cache-restore-"};
+    test::PrivateCacheDirectory dir{L"cache-restore-", root};
     auto file = dir.path / L"snapshot";
-    auto u = file.u16string();
-    CHECK(ffssw_checkpoint(index.get(),
-                               reinterpret_cast<const uint16_t *>(u.data()),
+    {
+        auto initial = open_volume(L'D', *io, *dirs);
+        CHECK(initial);
+        auto caught = replay(L'D', {*initial}, *io, *dirs);
+        CHECK(caught);
+        auto index = make_live_index(L'D', caught->view, io, dirs);
+        index->generation.state = FFSSW_GENERATION_FRESH;
+        auto u = file.u16string();
+        CHECK(ffssw_checkpoint(index.get(), reinterpret_cast<const uint16_t *>(u.data()),
                                u.size()) == FFSSW_OK);
+    }
     fs::rename(root / L"old", root / L"new");
     auto a = Clock::now();
     auto bytes = cache::read(file);

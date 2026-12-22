@@ -1,4 +1,5 @@
 #include "support/ntfs_pipe_io.h"
+#include "support/live_fixture.h"
 #include "windows/name_policy.h"
 #include "windows/ntfs/inventory.h"
 #include <filesystem>
@@ -121,10 +122,56 @@ static int synthetic() {
           !index);
     return 0;
 }
+static int blocked(const char *reason, DWORD error = ERROR_SUCCESS) {
+    std::cerr << "BLOCKED: " << reason << " (Windows error " << error << ")\n";
+    return 2;
+}
+
+static int preflight(Io &io) {
+    auto volume = volume_serial(io, nullptr);
+    if (!volume)
+        return blocked("read-only NTFS reader unavailable", volume.error().native);
+    USN_JOURNAL_DATA_V0 journal{};
+    const auto count = io.control(nullptr, FSCTL_QUERY_USN_JOURNAL, {},
+                                  std::as_writable_bytes(std::span{&journal, 1}));
+    if (!count || *count != sizeof(journal) || !journal.UsnJournalID ||
+        journal.FirstUsn < 0 || journal.FirstUsn > journal.NextUsn)
+        return blocked("existing USN journal unavailable", count ? 0 : count.error().native);
+    if (!test::live_requested() || !test::live_root_is_directory())
+        return blocked("authorize D: and provision the separate disposable fixture directory");
+    WindowsDirectories directories;
+    const auto root_id = directories.identity(test::live_fixture_root);
+    if (!root_id || root_id->scope != *volume)
+        return blocked("fixture directory volume does not match the NTFS reader");
+    try {
+        test::LiveFixture probe{L"preflight"};
+        auto file = probe.path / L"write-probe";
+        std::ofstream output(file);
+        output << "fixture";
+        output.close();
+        if (!output || !fs::remove(file))
+            return blocked("fixture directory write probe failed");
+    } catch (const std::exception &) {
+        return blocked("fixture directory write probe failed");
+    }
+    std::cout << "Live NTFS preflight passed\n";
+    return 0;
+}
+
+struct MissingReader : Io {
+    std::expected<HANDLE, Error> open(wchar_t) override {
+        return std::unexpected(Error{Code::io, ERROR_FILE_NOT_FOUND});
+    }
+    void close(HANDLE) noexcept override {}
+    std::expected<size_t, Error> control(HANDLE, DWORD code, std::span<const std::byte>,
+                                        std::span<std::byte>) override {
+        CHECK(code == FSCTL_GET_NTFS_VOLUME_DATA);
+        return std::unexpected(Error{Code::io, ERROR_FILE_NOT_FOUND});
+    }
+};
+
 static int live(bool pipe_mode, bool benchmark = false) {
-    wchar_t designated[8]{};
-    if (GetEnvironmentVariableW(L"FFSSW_TEST_NTFS_DRIVE", designated, 8) != 1 ||
-        designated[0] != L'D') {
+    if (!test::live_requested()) {
         std::cout
             << "SKIP: explicitly set FFSSW_TEST_NTFS_DRIVE=D for designated disposable NTFS\n";
         return 77;
@@ -133,17 +180,8 @@ static int live(bool pipe_mode, bool benchmark = false) {
     WindowsIo direct;
     test_pipe::PipeIo pipe;
     Io &io = pipe_mode ? static_cast<Io &>(pipe) : static_cast<Io &>(direct);
-    const auto fixture = fs::path(L"D:\\libwinsearch-fixture") /
-                         (L"inventory-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
-                          std::to_wstring(GetTickCount64()));
-    CHECK(fs::create_directory(fixture));
-    struct Cleanup {
-        fs::path path;
-        ~Cleanup() {
-            std::error_code e;
-            fs::remove_all(path, e);
-        }
-    } cleanup{fixture};
+    test::LiveFixture owned{L"inventory"};
+    const auto &fixture = owned.path;
     CHECK(fs::create_directories(fixture / L"A" / L"deep" / L"tree"));
     CHECK(fs::create_directory(fixture / L"B"));
     {
@@ -229,13 +267,23 @@ static int live(bool pipe_mode, bool benchmark = false) {
     }
     std::cout << "LIVE PASS manifest=" << actual.size()
               << " identity_and_path_parity=1 skipped_volume=" << result->skipped
-              << " journal=" << result->journal.id << " start=" << result->journal.next.value
               << " provider=" << (pipe_mode ? "test-pipe" : "direct") << '\n';
     return 0;
 }
 int main(int argc, char **argv) {
     const bool benchmark = argc == 2 && std::string_view(argv[1]) == "--bench-live";
     try {
+        if (argc == 2 && std::string_view(argv[1]) == "--preflight") {
+            if (!test::live_requested())
+                return blocked("set FFSSW_TEST_NTFS_DRIVE=D on the authorized fixture runner");
+            test_pipe::PipeIo reader;
+            return preflight(reader);
+        }
+        if (argc == 2 && std::string_view(argv[1]) == "--preflight-missing-reader") {
+            MissingReader missing;
+            CHECK(preflight(missing) == 2);
+            return 0;
+        }
         return argc > 1 ? live(benchmark || std::string_view(argv[1]) == "--live-pipe", benchmark)
                         : synthetic();
     } catch (const fs::filesystem_error &e) {
