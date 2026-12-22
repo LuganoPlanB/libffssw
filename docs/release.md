@@ -24,7 +24,12 @@ shows the functions you can call.
 
 ## Build from source
 
-Use Visual Studio 2022 with CMake 3.25+ for x64 or Visual Studio 2026 with CMake 4.2+ for ARM64.
+Install Visual Studio with the C++ tools for your architecture and a Windows SDK.
+Microsoft added [support for the required C++23 library features](https://learn.microsoft.com/en-us/cpp/overview/visual-cpp-language-conformance)
+in Visual Studio 2022 17.3. Use CMake 3.25 or later for VS 2022 and 4.2 or
+later for VS 2026. CMake selects the installed Visual Studio generator and
+[checks the compiler](https://github.com/LuganoPlanB/libffssw/blob/main/src/build_probe.cpp)
+without imposing an upper version limit.
 
 Open Developer PowerShell in the repository root. To match a tagged
 release, check out that tag and append its numeric version to the configure
@@ -45,7 +50,10 @@ The example above builds for x64. Choose the same preset for all three commands.
 | Windows ARM64 | `debug-arm64` | `release-arm64` |
 
 For ARM64, install the ARM64 C++ tools and run the tests on an ARM64 machine.
-The build directory follows the preset name.
+The build directory follows the preset name. To choose a particular IDE,
+add `-G "Visual Studio 17 2022"` or `-G "Visual Studio 18 2026"` when you
+configure a fresh build directory. Use `-T v143` to select the VS 2022
+toolset if you have it installed in a newer IDE.
 
 See the
 [folder guide](https://plan-b.foundation/libffssw/folder_guide.html)
