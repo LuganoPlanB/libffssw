@@ -1,6 +1,6 @@
 #pragma once
 #include "core/catalog.h"
-#include "core/match.h"
+#include "windows/name_policy.h"
 #include <string_view>
 
 namespace ffssw::bench {

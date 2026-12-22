@@ -1,4 +1,5 @@
 #include "cache/restore.h"
+#include "windows/name_policy.h"
 #include "corpus.h"
 #include "support/cache_directory.h"
 #include "support/journal_fixture.h"
@@ -107,10 +108,10 @@ struct MeasureIo final : Fixture {
 };
 
 std::wstring full_path(const Snapshot& snapshot, EntryId id) {
-    auto size = snapshot.copy_path(id, {});
+    auto size = copy_windows_path(snapshot, id, {});
     CHECK(size);
     std::vector<std::uint16_t> storage(size->required);
-    CHECK(snapshot.copy_path(id, storage)->copied);
+    CHECK(copy_windows_path(snapshot, id, storage)->copied);
     return root + std::wstring(storage.begin(), storage.end() - 1);
 }
 

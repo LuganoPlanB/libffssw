@@ -1,8 +1,7 @@
 #ifndef FFSSW_CORE_HANDLES_H
 #define FFSSW_CORE_HANDLES_H
 #include "libffssw.h"
-#include "match.h"
-#include <atomic>
+#include "catalog.h"
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -24,14 +23,5 @@ struct ffssw_index {
     std::shared_ptr<const ffssw::Snapshot> snapshot;
     ffssw_generation generation{};
     std::shared_ptr<ffssw_updates> updates;
-};
-struct ffssw_query {
-    ffssw_query(std::shared_ptr<const ffssw::Snapshot> value,
-                    ffssw::LiteralMatcher literal)
-        : snapshot(std::move(value)), matcher(std::move(literal)) {}
-    std::shared_ptr<const ffssw::Snapshot> snapshot;
-    ffssw::LiteralMatcher matcher;
-    std::size_t position{};
-    std::atomic<bool> cancelled{false};
 };
 #endif

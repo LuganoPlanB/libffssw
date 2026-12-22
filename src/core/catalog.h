@@ -53,10 +53,6 @@ static_assert(sizeof(Entry) == 40);
 
 enum class CatalogError { invalid_root, invalid_parent, cycle, invalid_name_range,
                           too_large, invalid_id, invalid_kind, cancelled };
-struct PathCopy {
-    std::size_t required; // includes terminating NUL
-    bool copied;         // false leaves the supplied buffer untouched
-};
 
 // All views and IDs belong to this snapshot and require its lifetime to continue.
 // Entry zero is a synthetic root, excluded from searchable entries.
@@ -71,8 +67,6 @@ public:
     std::u16string_view name(EntryId id) const;
     EntryKey key(EntryId id) const { return {entries_.at(id).parent, name(id)}; }
     std::span<const EntryId> ordered_ids() const noexcept { return ordered_ids_; }
-    std::expected<PathCopy, CatalogError> copy_path(
-        EntryId id, std::span<std::uint16_t> buffer) const;
 
 private:
     Snapshot(std::vector<Entry> entries, std::u16string arena);

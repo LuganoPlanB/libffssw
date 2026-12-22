@@ -1,3 +1,4 @@
+#include "abi_query.h"
 #include "libffssw.h"
 #include "core/handles.h"
 #include "support/reference.h"
@@ -153,10 +154,10 @@ int main() {
     auto unicode_shared = std::make_shared<const Snapshot>(std::move(*unicode_snapshot));
     ffssw_index unicode_index{unicode_shared};
     CHECK(ffssw_query_create(&unicode_index, nullptr, 0, 0, &query) == FFSSW_OK);
-    const auto measured = unicode_shared->copy_path(2, {});
+    const auto measured = copy_windows_path(*unicode_shared, 2, {});
     CHECK(measured && measured->required == long_name.size() + 5);
     std::vector<uint16_t> core_path(measured->required);
-    CHECK(unicode_shared->copy_path(2, core_path)->copied);
+    CHECK(copy_windows_path(*unicode_shared, 2, core_path)->copied);
     std::vector<uint16_t> abi_path(measured->required, 0xeeee);
     CHECK(ffssw_path_copy(query, 2, abi_path.data(), abi_path.size() - 1, &required)
         == FFSSW_BUFFER_TOO_SMALL && required == measured->required);

@@ -1,4 +1,5 @@
 #include "support/journal_fixture.h"
+#include "windows/name_policy.h"
 #include "support/cache_directory.h"
 #include "cache/restore.h"
 #include "windows/ntfs/publication.h"
@@ -153,10 +154,10 @@ static std::set<std::pair<std::u16string, uint64_t>>
 paths(const Snapshot &snapshot) {
     std::set<std::pair<std::u16string, uint64_t>> result;
     for (EntryId id = 1; id < snapshot.entries().size(); ++id) {
-        auto n = snapshot.copy_path(id, {});
+        auto n = copy_windows_path(snapshot, id, {});
         CHECK(n);
         std::vector<uint16_t> buf(n->required);
-        CHECK(snapshot.copy_path(id, buf));
+        CHECK(copy_windows_path(snapshot, id, buf));
         result.emplace(std::u16string(buf.begin(), buf.end() - 1),
                        snapshot.entries()[id].identity.low);
     }

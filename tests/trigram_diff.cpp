@@ -1,4 +1,4 @@
-#include "core/trigram.h"
+#include "trigram_index.h"
 #include "corpus.h"
 #include "support/reference.h"
 #include <iostream>

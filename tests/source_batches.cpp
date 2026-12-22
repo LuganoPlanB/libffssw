@@ -1,4 +1,5 @@
 #include "windows/folder.h"
+#include "windows/name_policy.h"
 #include "windows/ntfs/inventory.h"
 #include "core/handles.h"
 
@@ -40,9 +41,9 @@ struct NtfsDirectories final : ntfs::DirectoryIo {
 static auto ordered(const Snapshot& snapshot) {
     std::vector<std::tuple<std::u16string, ObjectKey, EntryKind>> result;
     for (auto id : snapshot.ordered_ids()) {
-        const auto size = snapshot.copy_path(id, {})->required;
+        const auto size = copy_windows_path(snapshot, id, {})->required;
         std::vector<uint16_t> path(size);
-        if (!snapshot.copy_path(id, path)->copied)
+        if (!copy_windows_path(snapshot, id, path)->copied)
             throw std::runtime_error("path copy failed");
         const auto& entry = snapshot.entries()[id];
         const auto kind = entry.kind;

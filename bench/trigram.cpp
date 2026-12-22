@@ -1,4 +1,4 @@
-#include "core/trigram.h"
+#include "trigram_index.h"
 #include "core/handles.h"
 #include "corpus.h"
 #define NOMINMAX

@@ -1,3 +1,4 @@
+#include "abi_query.h"
 #include "core/handles.h"
 #include "libffssw.h"
 #include <algorithm>
@@ -106,7 +107,7 @@ ffssw_path_copy(const ffssw_query *query, ffssw_entry_id id,
     if (!query || !required || (!buffer && capacity))
         return FFSSW_INVALID_ARGUMENT;
     return boundary([&]() -> ffssw_status {
-        const auto result = query->snapshot->copy_path(id, {buffer, capacity});
+        const auto result = ffssw::copy_windows_path(*query->snapshot, id, {buffer, capacity});
         if (!result)
             return result.error() == ffssw::CatalogError::invalid_id
                        ? FFSSW_INVALID_ARGUMENT

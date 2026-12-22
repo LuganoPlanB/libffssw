@@ -1,5 +1,6 @@
 #pragma once
 #include "support/ntfs_pipe_io.h"
+#include "windows/name_policy.h"
 #include "windows/ntfs/journal.h"
 #include <algorithm>
 #include <cstring>
@@ -138,10 +139,10 @@ struct Fixture : Io, DirectoryIo {
 static std::map<std::u16string, ObjectKey> manifest(const Snapshot &s) {
     std::map<std::u16string, ObjectKey> result;
     for (auto id : s.ordered_ids()) {
-        auto size = s.copy_path(id, {});
+        auto size = copy_windows_path(s, id, {});
         CHECK(size);
         std::vector<uint16_t> path(size->required);
-        CHECK(s.copy_path(id, path));
+        CHECK(copy_windows_path(s, id, path));
         result.emplace(std::u16string(path.begin(), path.end() - 1),
                        s.entries()[id].identity);
     }

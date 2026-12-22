@@ -1,5 +1,6 @@
 #include "support/journal_fixture.h"
 #include "windows/ntfs/publication.h"
+#include <atomic>
 #include <chrono>
 #include <future>
 #include <latch>
