@@ -4,6 +4,7 @@ import re
 import subprocess
 from urllib.parse import unquote
 
+Path('out/docs').mkdir(parents=True, exist_ok=True)
 subprocess.run(["doxygen", "Doxyfile"], check=True)
 site = Path("out/docs/html")
 
