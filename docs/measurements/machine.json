@@ -1,0 +1,24 @@
+{
+  "memoryMetric": "process lifetime peak working set and current private usage; includes scalar expected IDs and output buffer",
+  "cpuMetric": "GetProcessTimes kernel+user; granularity may exceed a single scan",
+  "cpu": {
+    "name": "Intel(R) Core(TM) Ultra 7 258V",
+    "logicalProcessors": 8
+  },
+  "warmupsPerClass": 1,
+  "os": {
+    "ubr": 10251,
+    "version": "10.0.26300.0",
+    "build": "26300"
+  },
+  "configuration": "Release",
+  "pageSize": 50,
+  "flags": "/O2 /Ob2 /DNDEBUG /MD /EHsc /std:c++latest /W1; Visual Studio 17 2022 x64",
+  "diskCache": "uncontrolled; fixture freshly created, not cold-cache proof",
+  "entries": 1000000,
+  "seed": 42,
+  "observedAt": "2026-12-22T00:49:50.450498Z",
+  "runsPerClass": 30,
+  "variant": "scalar-paged",
+  "compiler": "MSVC 19.42.34444.0; _MSC_FULL_VER 194234444 (benchmark stdout)"
+}

@@ -1,0 +1,9 @@
+compiler=194234444 cplusplus=202004 processors=8 build_ms=965.471 build_cpu_ms=937.5 build_peak_working_set=124223488 build_private_bytes=112123904 logical_bytes_per_entry=96.4501
+absent hits=0 ids=14695981039346656037 first_p50=145.386 first_p95=148.306 all_p50=145.386 all_p95=148.307 all_min=143.251 all_max=148.345 cpu_p50=140.625
+rare hits=1 ids=7268713687331883208 first_p50=137.548 first_p95=175.473 all_p50=137.548 all_p95=175.473 all_min=135.41 all_max=177.823 cpu_p50=125
+short hits=1000000 ids=10885095969161654020 first_p50=0.0092 first_p95=0.017 all_p50=145.215 all_p95=146.833 all_min=143.106 all_max=148.427 cpu_p50=140.625
+common hits=125000 ids=2218022545615590013 first_p50=53.1058 first_p95=63.9502 all_p50=139.659 all_p95=187.885 all_min=137.678 all_max=198.865 cpu_p50=140.625
+repetitive hits=100000 ids=5221649481116277212 first_p50=0.0523 first_p95=0.1728 all_p50=144.013 all_p95=175.862 all_min=137.427 all_max=181.856 cpu_p50=140.625
+unicode hits=125000 ids=2607360314174044861 first_p50=120.489 first_p95=132.184 all_p50=160.302 all_p95=176.896 all_min=134.122 all_max=179.405 cpu_p50=156.25
+insensitive hits=125000 ids=2218022545615590013 first_p50=123.163 first_p95=139.415 all_p50=299.133 all_p95=356.626 all_min=293.77 all_max=360.896 cpu_p50=296.875
+directory_fixture_entries=1000 ingestion_ms=39.9917 ingestion_cpu_ms=31.25 cache_state=uncontrolled

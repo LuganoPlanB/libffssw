@@ -23,8 +23,24 @@ target_include_directories(winsearch PUBLIC include)
 add_executable(winsearch_find examples/find.c)
 target_link_libraries(winsearch_find PRIVATE winsearch)
 
+add_library(winsearch_corpus STATIC bench/corpus.cpp)
+target_link_libraries(winsearch_corpus PUBLIC winsearch_core)
+target_include_directories(winsearch_corpus PUBLIC bench)
+
+add_executable(winsearch_bench bench/main.cpp src/abi.cpp src/windows/folder.cpp)
+target_compile_definitions(winsearch_bench PRIVATE WINSEARCH_STATIC)
+target_include_directories(winsearch_bench PRIVATE include)
+target_link_libraries(winsearch_bench PRIVATE winsearch_corpus Psapi)
+
 include(CTest)
 if(BUILD_TESTING)
+    add_test(NAME bench_baseline COMMAND winsearch_bench --entries 257 --seed 42 --runs 2
+        --output ${CMAKE_CURRENT_BINARY_DIR}/baseline-smoke.csv
+        --fixture ${CMAKE_CURRENT_BINARY_DIR}/baseline-fixture)
+    set_tests_properties(bench_baseline PROPERTIES TIMEOUT 30)
+    add_executable(bench_smoke tests/bench_smoke.cpp)
+    target_link_libraries(bench_smoke PRIVATE winsearch_corpus winsearch_reference)
+    add_test(NAME bench_smoke COMMAND bench_smoke)
     add_executable(folder_client tests/folder_client.cpp)
     target_compile_features(folder_client PRIVATE cxx_std_23)
     add_test(NAME folder_client COMMAND folder_client $<TARGET_FILE:winsearch_find>)
