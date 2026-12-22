@@ -19,7 +19,7 @@ static std::expected<std::u16string, CatalogError> path(const Snapshot& snapshot
 
 int main() {
     CatalogBuilder builder;
-    const FileIdentity file{12, 34, 56};
+    const ObjectKey file{12, 34, 56};
     auto a = builder.add(root_id, {12, 1, 0}, u"A");
     auto b = builder.add(root_id, {12, 2, 0}, u"B");
     CHECK(a && b);
@@ -27,7 +27,7 @@ int main() {
     auto y = builder.add(*b, file, u"same.txt");
     CHECK(x && y && *x != *y);
     std::u16string long_name(100000, u'z');
-    auto long_id = builder.add(*a, {}, long_name);
+    auto long_id = builder.add(*a, {12}, long_name);
     CHECK(long_id);
     auto snapshot = std::move(builder).freeze();
     CHECK(snapshot);
@@ -46,15 +46,15 @@ int main() {
         return !value && value.error() == error;
     };
     CHECK(fails({}, {}, CatalogError::invalid_root));
-    CHECK(fails({{{}, 0, 0, 1}}, {}, CatalogError::invalid_root));
-    CHECK(fails({{}, {{}, 0, 1, 2}}, u"x", CatalogError::invalid_parent));
-    CHECK(fails({{}, {{}, 0, 1, 1}}, u"x", CatalogError::cycle));
-    CHECK(fails({{}, {{}, 0, 1, 2}, {{}, 0, 1, 1}}, u"x", CatalogError::cycle));
-    CHECK(fails({{}, {{}, std::numeric_limits<std::uint64_t>::max(), 1, 0}},
+    CHECK(fails({{{}, 0, 0, 1, EntryKind::root}}, {}, CatalogError::invalid_root));
+    CHECK(fails({root_entry, {{}, 0, 1, 2}}, u"x", CatalogError::invalid_parent));
+    CHECK(fails({root_entry, {{}, 0, 1, 1}}, u"x", CatalogError::cycle));
+    CHECK(fails({root_entry, {{}, 0, 1, 2}, {{}, 0, 1, 1}}, u"x", CatalogError::cycle));
+    CHECK(fails({root_entry, {{}, std::numeric_limits<std::uint64_t>::max(), 1, 0}},
                 u"x", CatalogError::invalid_name_range));
-    CHECK(fails({{}, {{}, 1, 1, 0}}, u"x", CatalogError::invalid_name_range));
-    CHECK(fails({{{}, 1, 0, 0}}, {}, CatalogError::invalid_name_range));
-    CHECK(Snapshot::create({{}, {{}, 1, 0, 0}}, u"x"));
+    CHECK(fails({root_entry, {{}, 1, 1, 0}}, u"x", CatalogError::invalid_name_range));
+    CHECK(fails({{{}, 1, 0, 0, EntryKind::root}}, {}, CatalogError::invalid_name_range));
+    CHECK(Snapshot::create({root_entry, {{}, 1, 0, 0}}, u"x"));
 
     // Forward references and deep chains must validate without recursion or
     // repeated walks from each descendant. Arena growth must preserve offsets.

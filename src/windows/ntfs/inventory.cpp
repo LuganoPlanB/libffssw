@@ -20,8 +20,11 @@ std::wstring child(const std::wstring &path, std::u16string_view name) {
         result += static_cast<wchar_t>(unit);
     return result;
 }
+Error scan_error(CatalogError error) {
+    return {error == CatalogError::cancelled ? Code::cancelled : Code::malformed};
+}
 } // namespace
-std::expected<FileIdentity, Error>
+std::expected<ObjectKey, Error>
 WindowsDirectories::identity(const std::wstring &path) {
     auto handle = windows::own_file(CreateFileW(
         path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -33,7 +36,7 @@ WindowsDirectories::identity(const std::wstring &path) {
     if (!GetFileInformationByHandleEx(handle.get(), FileIdInfo, &info,
                                       sizeof(info)))
         return std::unexpected(Error{Code::io, GetLastError()});
-    FileIdentity id{info.VolumeSerialNumber};
+    ObjectKey id{info.VolumeSerialNumber};
     std::memcpy(&id.low, info.FileId.Identifier, 8);
     std::memcpy(&id.high, info.FileId.Identifier + 8, 8);
     return id;
@@ -72,7 +75,8 @@ WindowsDirectories::list(const std::wstring &path, CancellationProbe cancel, voi
             if (id)
                 page.entries.push_back(
                     {std::move(units), *id,
-                     (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0,
+                     data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY
+                         ? EntryKind::directory : EntryKind::file,
                      (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) !=
                          0});
             else
@@ -98,7 +102,7 @@ std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root,
     auto root_identity = directories.identity(root);
     if (!root_identity)
         return std::unexpected(root_identity.error());
-    if (root_identity->volume != inventory.volume || root_identity->high)
+    if (root_identity->scope != inventory.volume || root_identity->high)
         return std::unexpected(Error{Code::malformed});
     // Full references retain NTFS sequence numbers. No truncation to MFT slot
     // numbers.
@@ -147,68 +151,73 @@ std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root,
         }
     }
     output.skipped += unresolved.size();
-    CatalogBuilder builder;
-    struct Pending {
-        std::wstring path;
-        EntryId entry;
-        uint64_t file;
-    };
-    std::vector<Pending> pending{{root, root_id, root_identity->low}};
-    std::set<uint64_t> matched_primary{root_identity->low};
-    std::set<uint64_t> visited{root_identity->low};
-    while (!pending.empty()) {
-        if (cancelled())
-            return std::unexpected(Error{Code::cancelled});
-        auto current = std::move(pending.back());
-        pending.pop_back();
-        auto page = directories.list(current.path, cancel, context);
-        if (!page)
-            return std::unexpected(page.error());
-        if (cancelled())
-            return std::unexpected(Error{Code::cancelled});
-        output.skipped += page->skipped;
-        if (page->failed)
-            ++output.skipped;
-        std::set<std::u16string> names;
-        for (const auto &item : page->entries) {
+    const ScanCancellation stop{cancel, context};
+    auto snapshot = build_catalogue([&](CatalogBuilder &builder) -> std::expected<void, Error> {
+        struct Pending {
+            std::wstring path;
+            size_t entry;
+            uint64_t file;
+        };
+        std::vector<Pending> pending{{root, root_id, root_identity->low}};
+        std::set<uint64_t> matched_primary{root_identity->low};
+        std::set<uint64_t> visited{root_identity->low};
+        std::vector<BatchEntry> batch;
+        while (!pending.empty()) {
             if (cancelled())
                 return std::unexpected(Error{Code::cancelled});
-            if (!valid_name(item.name) || !names.insert(item.name).second)
-                return std::unexpected(Error{Code::malformed});
-            if (item.identity.volume != inventory.volume ||
-                item.identity.high || !objects.contains(item.identity.low)) {
+            auto current = std::move(pending.back());
+            pending.pop_back();
+            auto page = directories.list(current.path, cancel, context);
+            if (!page)
+                return std::unexpected(page.error());
+            if (cancelled())
+                return std::unexpected(Error{Code::cancelled});
+            output.skipped += page->skipped;
+            if (page->failed)
                 ++output.skipped;
-                continue;
-            }
-            auto id = builder.add(current.entry, item.identity, item.name);
-            if (!id)
-                return std::unexpected(Error{Code::malformed});
-            const auto &original = *objects.at(item.identity.low);
-            if (original.parent == current.file && original.name == item.name)
-                matched_primary.insert(item.identity.low);
-            if (item.directory) {
-                if (item.reparse || !visited.insert(item.identity.low).second)
+            std::set<std::u16string_view> names;
+            batch.clear();
+            const auto first_pending = pending.size();
+            for (const auto &item : page->entries) {
+                if (cancelled())
+                    return std::unexpected(Error{Code::cancelled});
+                if (!valid_name(item.name) || !names.insert(item.name).second)
+                    return std::unexpected(Error{Code::malformed});
+                if (item.identity.scope != inventory.volume ||
+                    item.identity.high || !objects.contains(item.identity.low)) {
                     ++output.skipped;
-                else
-                    pending.push_back({child(current.path, item.name), *id,
-                                       item.identity.low});
+                    continue;
+                }
+                const auto offset = batch.size();
+                batch.push_back({item.identity, item.name, item.kind});
+                const auto &original = *objects.at(item.identity.low);
+                if (original.parent == current.file && original.name == item.name)
+                    matched_primary.insert(item.identity.low);
+                if (item.kind == EntryKind::directory) {
+                    if (item.reparse || !visited.insert(item.identity.low).second)
+                        ++output.skipped;
+                    else
+                        pending.push_back({child(current.path, item.name), offset, item.identity.low});
+                }
             }
+            auto first_id = builder.append(static_cast<EntryId>(current.entry), batch, stop);
+            if (!first_id)
+                return std::unexpected(scan_error(first_id.error()));
+            // Convert directory offsets in this batch to catalogue IDs.
+            for (auto i = first_pending; i < pending.size(); ++i)
+                pending[i].entry += *first_id;
         }
-    }
-    for (const auto id : primary) {
-        if (cancelled())
-            return std::unexpected(Error{Code::cancelled});
-        if (!matched_primary.contains(id))
-            ++output.skipped;
-    }
-    if (cancelled())
-        return std::unexpected(Error{Code::cancelled});
-    auto snapshot = std::move(builder).freeze();
+        for (const auto id : primary) {
+            if (cancelled())
+                return std::unexpected(Error{Code::cancelled});
+            if (!matched_primary.contains(id))
+                ++output.skipped;
+        }
+        return {};
+    }, stop, scan_error);
     if (!snapshot)
-        return std::unexpected(Error{Code::malformed});
-    if (cancelled())
-        return std::unexpected(Error{Code::cancelled});
-    output.snapshot = std::make_shared<const Snapshot>(std::move(*snapshot));
+        return std::unexpected(snapshot.error());
+    output.snapshot = std::move(*snapshot);
     return output;
 }
 std::expected<VolumeSnapshot, Error> open_volume(wchar_t drive, Io &io,

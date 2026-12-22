@@ -15,7 +15,7 @@ restore(wchar_t drive, std::span<const std::byte> bytes, ntfs::Io &io,
     auto identity = dirs.identity(root);
     ntfs::ReplayState state;
     bool rebuilt =
-        !saved || !identity || identity->volume != saved->metadata.volume;
+        !saved || !identity || identity->scope != saved->metadata.volume;
     if (!rebuilt)
         state.view = {
             std::make_shared<const Snapshot>(std::move(saved->snapshot)),

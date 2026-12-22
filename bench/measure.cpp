@@ -97,9 +97,9 @@ double cancellation(const ffssw_index& index) {
 
 struct MeasureIo final : Fixture {
     std::wstring parent_path;
-    FileIdentity parent;
-    FileIdentity root_identity;
-    std::expected<FileIdentity, Error> identity(const std::wstring& path) override {
+    ObjectKey parent;
+    ObjectKey root_identity;
+    std::expected<ObjectKey, Error> identity(const std::wstring& path) override {
         if (path == root) return root_identity;
         if (path == parent_path) return parent;
         return std::unexpected(Error{Code::unsupported});
@@ -155,16 +155,16 @@ void lifecycle(std::shared_ptr<const Snapshot> snapshot) {
     for (EntryId id = 1; id <= entries; ++id) {
         const auto& entry = snapshot->entries()[id];
         if (entry.parent == deepest_parent)
-            page.push_back({std::u16string(snapshot->name(id)), entry.identity});
+            page.push_back({std::u16string(snapshot->name(id)), entry.identity, entry.kind});
     }
 
     checkpoint_restore(*snapshot, *io);
 
     auto index = make_live_index(L'D', {snapshot, 0, {io->journal, {}, {}, {}}, 1}, io, io);
     constexpr std::u16string_view name = u"visible-after-edit.txt";
-    const FileIdentity added{1, entries + 1, 0};
+    const ObjectKey added{1, entries + 1, 0};
     const auto start = Clock::now();
-    page.push_back({std::u16string(name), added});
+    page.push_back({std::u16string(name), added, EntryKind::file});
     io->event(added.low, io->parent.low, std::u16string(name), USN_REASON_FILE_CREATE);
     CHECK(ffssw_refresh(index.get(), nullptr, nullptr) == FFSSW_OK);
     auto cursor = query(*index, name);

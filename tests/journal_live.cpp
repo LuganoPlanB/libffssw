@@ -146,8 +146,8 @@ static void synthetic() {
 static void partial_parents() {
     auto fixture = std::make_shared<Fixture>();
     const std::wstring root = L"\\\\?\\D:\\";
-    fixture->pages[root] = {{{u"A", {42, 10, 0}, true},
-                             {u"B", {42, 11, 0}, true}}};
+    fixture->pages[root] = {{{u"A", {42, 10, 0}, EntryKind::directory},
+                             {u"B", {42, 11, 0}, EntryKind::directory}}};
     auto &partial = fixture->pages[root + L"A"];
     partial.entries = {{u"old", {42, 20, 0}}};
     partial.skipped = 1;

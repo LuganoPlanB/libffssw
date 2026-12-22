@@ -5,7 +5,12 @@
 #include <string>
 #include <vector>
 namespace ffssw::folder {
-struct Item { std::u16string name; FileIdentity identity; bool directory{}, reparse{}; };
+struct Item {
+    std::u16string name;
+    ObjectKey identity;
+    EntryKind kind{EntryKind::unknown};
+    bool reparse{};
+};
 struct Listing { std::vector<Item> items; bool failed{}; uint64_t skipped{}; bool cancelled{}; };
 // Narrow injection boundary; a listing failure may retain previously read items.
 struct Source {

@@ -24,7 +24,8 @@ uint64_t checksum(std::span<const std::byte> b) {
     return v;
 }
 constexpr uint64_t magic = 0x3150414e5353574cull;
-constexpr size_t header = 80, record = 40;
+constexpr uint32_t version = 2;
+constexpr size_t header = 80, record = 41;
 } // namespace
 std::vector<std::byte> encode(const Snapshot &s, Metadata m, size_t limit) {
     uint64_t units = 0;
@@ -41,7 +42,7 @@ std::vector<std::byte> encode(const Snapshot &s, Metadata m, size_t limit) {
     std::vector<std::byte> b;
     b.reserve(header + count * record + size_t(units) * 2);
     put(b, magic);
-    put(b, 1, 4);
+    put(b, version, 4);
     put(b, header, 4);
     put(b, header + count * record + units * 2);
     put(b, m.volume);
@@ -53,12 +54,13 @@ std::vector<std::byte> encode(const Snapshot &s, Metadata m, size_t limit) {
     put(b, 0);
     uint64_t offset = 0;
     for (const auto &e : s.entries()) {
-        put(b, e.identity.volume);
+        put(b, e.identity.scope);
         put(b, e.identity.low);
         put(b, e.identity.high);
         put(b, offset);
         put(b, e.name_length, 4);
         put(b, e.parent, 4);
+        put(b, static_cast<uint64_t>(e.kind), 1);
         offset += e.name_length;
     }
     for (EntryId id = 0; id < count; ++id)
@@ -73,7 +75,7 @@ std::expected<Checkpoint, Error> decode(std::span<const std::byte> b,
                                         size_t limit) {
     if (b.size() > limit)
         return std::unexpected(Error::too_large);
-    if (b.size() < header || get(b, 0) != magic || get(b, 8, 4) != 1 ||
+    if (b.size() < header || get(b, 0) != magic || get(b, 8, 4) != version ||
         get(b, 12, 4) != header || get(b, 16) != b.size())
         return std::unexpected(Error::invalid);
     if (checksum(b) != get(b, 72))
@@ -93,11 +95,15 @@ std::expected<Checkpoint, Error> decode(std::span<const std::byte> b,
         return std::unexpected(Error::invalid);
     std::vector<Entry> entries;
     entries.reserve(size_t(count));
-    for (size_t p = header; p < names; p += record)
-        entries.push_back({{get(b, p), get(b, p + 8), get(b, p + 16)},
-                           get(b, p + 24),
-                           uint32_t(get(b, p + 32, 4)),
-                           uint32_t(get(b, p + 36, 4))});
+    for (size_t p = header; p < names; p += record) {
+        const auto offset = get(b, p + 24);
+        const auto kind = get(b, p + 40, 1);
+        if (offset > units || kind > static_cast<uint64_t>(EntryKind::directory))
+            return std::unexpected(Error::invalid);
+        entries.emplace_back(ObjectKey{get(b, p), get(b, p + 8), get(b, p + 16)},
+                             offset, uint32_t(get(b, p + 32, 4)),
+                             uint32_t(get(b, p + 36, 4)), static_cast<EntryKind>(kind));
+    }
     std::u16string arena;
     arena.reserve(size_t(units));
     for (size_t p = names; p < b.size(); p += 2)
@@ -107,13 +113,13 @@ std::expected<Checkpoint, Error> decode(std::span<const std::byte> b,
         const auto &e = entries[id];
         if (e.name_offset != canonical || e.name_length > units - canonical)
             return std::unexpected(Error::invalid);
-        if ((!id && e.identity != FileIdentity{}) || (id && e.identity.high))
+        if ((!id && e.identity != ObjectKey{}) || (id && e.identity.high))
             return std::unexpected(Error::invalid);
         canonical += e.name_length;
         auto name = std::u16string_view(arena).substr(size_t(e.name_offset),
                                                       e.name_length);
         if (id &&
-            (e.identity.volume != get(b, 24) || name.empty() || name == u"." ||
+            (e.identity.scope != get(b, 24) || name.empty() || name == u"." ||
              name == u".." || name.find_first_of(u"\\/:") != name.npos ||
              name.find(char16_t{}) != name.npos))
             return std::unexpected(Error::invalid);

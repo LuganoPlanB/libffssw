@@ -8,7 +8,7 @@ struct CancelFixture : Fixture {
 
     explicit CancelFixture(int page) : cancel_at(page), cancelled(page == 0) {
         records.push_back({10, 5, {}, 0, u"file"});
-        pages[L"\\\\?\\D:\\"] = {{{u"file", {42, 10, 0}, false, false}}};
+        pages[L"\\\\?\\D:\\"] = {{{u"file", {42, 10, 0}, EntryKind::file, false}}};
     }
 
     std::expected<HANDLE, Error> open(wchar_t drive) override {

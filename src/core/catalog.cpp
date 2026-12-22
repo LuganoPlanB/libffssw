@@ -20,14 +20,21 @@ Snapshot::Snapshot(std::vector<Entry> entries, std::u16string arena)
 
 std::expected<Snapshot, CatalogError> Snapshot::create(
     std::vector<Entry> entries, std::u16string arena) {
-    if (entries.empty() || entries[0].parent != root_id || entries[0].name_length != 0)
+    if (entries.empty() || entries[0].kind != EntryKind::root ||
+        entries[0].parent != root_id || entries[0].name_length != 0)
         return std::unexpected(CatalogError::invalid_root);
     if (entries.size() - 1 > std::numeric_limits<EntryId>::max())
         return std::unexpected(CatalogError::too_large);
     for (const auto& entry : entries) {
         if (entry.parent >= entries.size())
             return std::unexpected(CatalogError::invalid_parent);
-        if (entry.name_offset > arena.size() ||
+        if (entry.parent != root_id && entry.identity.scope != entries[entry.parent].identity.scope)
+            return std::unexpected(CatalogError::invalid_parent);
+        if (entry.kind > EntryKind::directory ||
+            (entry.kind == EntryKind::root && &entry != &entries.front()) ||
+            entries[entry.parent].kind == EntryKind::file)
+            return std::unexpected(CatalogError::invalid_kind);
+        if (entry.name_offset == Entry::invalid_name_offset || entry.name_offset > arena.size() ||
             entry.name_length > arena.size() - entry.name_offset)
             return std::unexpected(CatalogError::invalid_name_range);
     }
@@ -81,13 +88,16 @@ std::expected<PathCopy, CatalogError> Snapshot::copy_path(
     return PathCopy{units, true};
 }
 
-CatalogBuilder::CatalogBuilder() : entries_(1) {}
+CatalogBuilder::CatalogBuilder() : entries_{root_entry} {}
 
 std::expected<EntryId, CatalogError> CatalogBuilder::add(
-    EntryId parent, FileIdentity identity, std::u16string_view name) {
+    EntryId parent, ObjectKey identity, std::u16string_view name, EntryKind kind) {
+    if (kind == EntryKind::root || kind > EntryKind::directory)
+        return std::unexpected(CatalogError::invalid_kind);
     if (entries_.size() > std::numeric_limits<EntryId>::max() ||
         name.size() > std::numeric_limits<std::uint32_t>::max() ||
-        name.size() > arena_.max_size() - arena_.size())
+        name.size() > arena_.max_size() - arena_.size() ||
+        arena_.size() >= Entry::invalid_name_offset)
         return std::unexpected(CatalogError::too_large);
     const auto offset = arena_.size();
     // Reserve the record first so a failed allocation never leaves a partial entry.
@@ -98,12 +108,46 @@ std::expected<EntryId, CatalogError> CatalogBuilder::add(
     }
     arena_.append(name);
     const auto id = static_cast<EntryId>(entries_.size());
-    entries_.push_back({identity, static_cast<std::uint64_t>(offset),
-                        static_cast<std::uint32_t>(name.size()), parent});
+    entries_.emplace_back(identity, static_cast<std::uint64_t>(offset),
+                          static_cast<std::uint32_t>(name.size()), parent, kind);
     return id;
 }
 
-std::expected<Snapshot, CatalogError> CatalogBuilder::freeze() && {
-    return Snapshot::create(std::move(entries_), std::move(arena_));
+std::expected<EntryId, CatalogError> CatalogBuilder::append(
+    EntryId parent, std::span<const BatchEntry> batch, ScanCancellation cancel) {
+    const auto first = entries_.size();
+    if (first > std::numeric_limits<EntryId>::max())
+        return std::unexpected(CatalogError::too_large);
+    const auto name_start = arena_.size();
+    auto rollback = [&] {
+        entries_.resize(first);
+        arena_.resize(name_start);
+    };
+    try {
+        for (const auto& entry : batch) {
+            if (cancel.requested()) {
+                rollback();
+                return std::unexpected(CatalogError::cancelled);
+            }
+            auto added = add(parent, entry.object, entry.name, entry.kind);
+            if (!added) {
+                rollback();
+                return std::unexpected(added.error());
+            }
+        }
+    } catch (...) {
+        rollback();
+        throw;
+    }
+    return static_cast<EntryId>(first);
+}
+
+std::expected<Snapshot, CatalogError> CatalogBuilder::freeze(ScanCancellation cancel) && {
+    if (cancel.requested())
+        return std::unexpected(CatalogError::cancelled);
+    auto snapshot = Snapshot::create(std::move(entries_), std::move(arena_));
+    if (snapshot && cancel.requested())
+        return std::unexpected(CatalogError::cancelled);
+    return snapshot;
 }
 }

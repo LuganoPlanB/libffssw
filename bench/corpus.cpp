@@ -131,7 +131,8 @@ Corpus make_fixture(std::size_t count, std::uint64_t seed, std::size_t edited_gr
         hash.integer(object, 4);
         hash.integer(name.size(), 8);
         for (auto unit : name) hash.integer(unit, 2);
-        if (!builder.add(parent, {1, object, 0}, name))
+        const auto kind = ordinal <= directories ? EntryKind::directory : EntryKind::file;
+        if (!builder.add(parent, {1, object, 0}, name, kind))
             throw std::runtime_error("fixture builder failed");
     }
     auto snapshot = std::move(builder).freeze();

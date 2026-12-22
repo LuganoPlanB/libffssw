@@ -44,7 +44,7 @@ static void synthetic() {
     seal(rootid);
     CHECK(!cache::decode(rootid));
     auto high = bytes;
-    put(high, 136, uint64_t{1});
+    put(high, 137, uint64_t{1});
     seal(high);
     CHECK(!cache::decode(high));
     CatalogBuilder duplicate;

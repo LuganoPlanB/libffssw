@@ -6,8 +6,9 @@
 namespace ffssw::ntfs {
 struct DirectoryEntry {
     std::u16string name;
-    FileIdentity identity;
-    bool directory{}, reparse{};
+    ObjectKey identity;
+    EntryKind kind{EntryKind::unknown};
+    bool reparse{};
 };
 struct DirectoryPage {
     std::vector<DirectoryEntry> entries;
@@ -16,13 +17,13 @@ struct DirectoryPage {
 };
 struct DirectoryIo {
     virtual ~DirectoryIo() = default;
-    virtual std::expected<FileIdentity, Error> identity(const std::wstring &) = 0;
+    virtual std::expected<ObjectKey, Error> identity(const std::wstring &) = 0;
     virtual std::expected<DirectoryPage, Error> list(const std::wstring &, CancellationProbe,
                                                     void *context) = 0;
 };
 class WindowsDirectories final : public DirectoryIo {
   public:
-    std::expected<FileIdentity, Error> identity(const std::wstring &) override;
+    std::expected<ObjectKey, Error> identity(const std::wstring &) override;
     std::expected<DirectoryPage, Error> list(const std::wstring &, CancellationProbe,
                                              void *context) override;
 };
