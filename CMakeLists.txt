@@ -19,6 +19,11 @@ block()
     endif()
 endblock()
 
+# Compile the DLL and its static dependencies with cross-module optimization.
+# Use the same settings for the Release tests and benchmark executables.
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+add_compile_options("$<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:/O2>")
+
 add_library(ffssw_build_probe OBJECT src/build_probe.cpp)
 target_compile_features(ffssw_build_probe PRIVATE cxx_std_23)
 set_target_properties(ffssw_build_probe PROPERTIES CXX_EXTENSIONS OFF)
@@ -42,7 +47,8 @@ target_include_directories(ffssw PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 # Do not embed an absolute build-machine PDB path in the distributed DLL.
-target_link_options(ffssw PRIVATE /PDBALTPATH:ffssw.pdb)
+target_link_options(ffssw PRIVATE /PDBALTPATH:ffssw.pdb
+    "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
 
 add_executable(ffssw_find examples/find.c)
 target_link_libraries(ffssw_find PRIVATE ffssw)
