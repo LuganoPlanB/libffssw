@@ -14,9 +14,14 @@ using namespace ffssw::ntfs;
         if (!(x))                                                                                  \
             throw std::runtime_error("check line " + std::to_string(__LINE__));                    \
     } while (false)
-static std::map<std::u16string, FileIdentity> paths(const Snapshot &snapshot) {
+static std::map<std::u16string, FileIdentity> paths(
+    const Snapshot &snapshot, EntryId subtree = root_id) {
     std::map<std::u16string, FileIdentity> result;
     for (auto id : snapshot.ordered_ids()) {
+        auto parent = snapshot.entries()[id].parent;
+        while (parent != root_id && parent != subtree)
+            parent = snapshot.entries()[parent].parent;
+        if (parent != subtree) continue;
         auto size = snapshot.copy_path(id, {});
         CHECK(size);
         std::vector<uint16_t> buffer(size->required);
@@ -109,7 +114,7 @@ static int synthetic() {
           !index);
     return 0;
 }
-static int live(bool pipe_mode) {
+static int live(bool pipe_mode, bool benchmark = false) {
     wchar_t designated[8]{};
     if (GetEnvironmentVariableW(L"FFSSW_TEST_NTFS_DRIVE", designated, 8) != 1 ||
         designated[0] != L'D') {
@@ -146,6 +151,14 @@ static int live(bool pipe_mode) {
         file << "fixture";
         CHECK(file.good());
     }
+    if (benchmark) {
+        for (auto number = 0; number < 64; ++number) {
+            const auto name = L"repeat-" + std::to_wstring(number) + L".txt";
+            std::ofstream first(fixture / L"A" / name);
+            std::ofstream second(fixture / L"B" / name);
+            CHECK(first.good() && second.good());
+        }
+    }
     std::map<std::u16string, FileIdentity> expected;
     const auto prefix = fixture.lexically_relative(L"D:\\").u16string() + u"\\";
     for (const auto &item : fs::recursive_directory_iterator(fixture)) {
@@ -153,7 +166,7 @@ static int live(bool pipe_mode) {
         CHECK(id);
         expected.emplace(item.path().lexically_relative(L"D:\\").u16string(), *id);
     }
-    CHECK(expected.size() == 7);
+    CHECK(expected.size() == (benchmark ? 135 : 7));
     CHECK(expected.at(prefix + u"A\\x.txt") == expected.at(prefix + u"B\\y.txt"));
     auto result = open_volume(L'D', io, directories);
     if (!result) {
@@ -162,11 +175,32 @@ static int live(bool pipe_mode) {
         return 1;
     }
     std::map<std::u16string, FileIdentity> actual;
-    for (auto &[path, id] : paths(*result->snapshot))
+    EntryId subtree = root_id;
+    if (benchmark) {
+        const auto basename = fixture.filename().u16string();
+        const auto parent_name = fixture.parent_path().filename().u16string();
+        for (auto id : result->snapshot->ordered_ids()) {
+            if (result->snapshot->name(id) != basename) continue;
+            const auto parent = result->snapshot->entries()[id].parent;
+            if (result->snapshot->entries()[parent].parent != root_id ||
+                result->snapshot->name(parent) != parent_name)
+                continue;
+            subtree = id;
+            break;
+        }
+        CHECK(subtree != root_id);
+    }
+    for (auto &[path, id] : paths(*result->snapshot, subtree))
         if (path.starts_with(prefix))
             actual.emplace(path, id);
     CHECK(actual == expected);
     CHECK(result->journal.id && result->journal.next.value >= 0);
+    if (benchmark) {
+        std::cout << "population=live-ntfs provider=test-pipe entries=" << actual.size()
+                  << " directories=4 file_entries=131 hard_link_pairs=1"
+                  << " repeated_basename_pairs=64 path_and_identity_parity=1\n";
+        return 0;
+    }
     if (pipe_mode) {
         test_pipe::Request denied;
         denied.operation = static_cast<test_pipe::Operation>(0x900e7);
@@ -190,8 +224,16 @@ static int live(bool pipe_mode) {
     return 0;
 }
 int main(int argc, char **argv) {
+    const bool benchmark = argc == 2 && std::string_view(argv[1]) == "--bench-live";
     try {
-        return argc > 1 ? live(std::string(argv[1]) == "--live-pipe") : synthetic();
+        return argc > 1 ? live(benchmark || std::string_view(argv[1]) == "--live-pipe", benchmark)
+                        : synthetic();
+    } catch (const fs::filesystem_error &e) {
+        if (benchmark)
+            std::cerr << "live fixture filesystem error=" << e.code().value() << '\n';
+        else
+            std::cerr << e.what() << '\n';
+        return 1;
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';
         return 1;

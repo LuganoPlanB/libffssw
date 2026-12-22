@@ -74,4 +74,76 @@ Corpus make_corpus(std::size_t count, std::uint64_t seed) {
          {"insensitive", u"REPORT_", MatchMode::ordinal_ignore_case, report_count}},
         {u"a", u"ar", u"arc", u"ar", u"ax"}};
 }
+
+Corpus make_fixture(std::size_t count, std::uint64_t seed, std::size_t edited_groups) {
+    constexpr EntryId group_size = 256;
+    constexpr EntryId directories = 16;
+    constexpr EntryId first_link = directories + 1;
+    constexpr EntryId second_link = first_link + 1;
+    constexpr EntryId duplicate = second_link + 1;
+    constexpr EntryId marker = duplicate + 1;
+    if (count < marker || count >= std::numeric_limits<EntryId>::max() ||
+        edited_groups > 1 + (count - first_link) / group_size)
+        throw std::invalid_argument("fixture entry or edit count");
+
+    CatalogBuilder builder;
+    Hash hash;
+    // Fixture v1: little-endian seed, count, then ID, parent, object ID,
+    // UTF-16 length and code units. Volume and high object ID are fixed.
+    hash.integer(1, 4);
+    hash.integer(seed, 8);
+    hash.integer(count, 8);
+    std::size_t items{}, duplicates{}, unicode{};
+    for (EntryId id = 1; id <= count; ++id) {
+        const auto group_base = (id - 1) / group_size * group_size;
+        const auto ordinal = id - group_base;
+        const auto random = mix(seed + id);
+        auto object = id;
+        EntryId parent;
+        std::u16string name;
+        if (ordinal <= directories) {
+            parent = ordinal == 1 ? root_id : id - 1;
+            name = ordinal == 1 ? u"\u6587\u66f8_" : u"nested-directory-segment_";
+            hex(name, random, 4);
+            if (ordinal == 1) {
+                hex(name, id, 8);
+                ++unicode;
+            }
+        } else if (ordinal <= duplicate) {
+            const bool edited = ordinal == first_link && group_base / group_size < edited_groups;
+            parent = group_base + (edited ? 4 : ordinal == duplicate ? directories : ordinal - directories);
+            if (ordinal == second_link) --object;
+            name = edited ? u"edited_\u00e9.log" : u"repeat_\u00e9.log";
+            duplicates += !edited;
+        } else if (ordinal == marker) {
+            parent = group_base + directories;
+            name = id == marker ? u"unique-needle.txt" : u"marker.txt";
+        } else {
+            parent = group_base + (random % 4 == 0 ? directories : 1);
+            name = u"item_";
+            hex(name, random, 4);
+            hex(name, ordinal - 1, 2);
+            name += u".txt";
+            ++items;
+        }
+        hash.integer(id, 4);
+        hash.integer(parent, 4);
+        hash.integer(object, 4);
+        hash.integer(name.size(), 8);
+        for (auto unit : name) hash.integer(unit, 2);
+        if (!builder.add(parent, {1, object, 0}, name))
+            throw std::runtime_error("fixture builder failed");
+    }
+    auto snapshot = std::move(builder).freeze();
+    if (!snapshot) throw std::runtime_error("fixture freeze failed");
+    return {std::move(*snapshot), hash.value,
+        {{"absent", u"absent-needle", MatchMode::exact, 0},
+         {"rare", u"unique-needle", MatchMode::exact, 1},
+         {"common", u"item_", MatchMode::exact, items},
+         {"duplicate", u"repeat_", MatchMode::exact, duplicates},
+         {"unicode", u"\u6587\u66f8", MatchMode::exact, unicode},
+         {"insensitive", u"ITEM_", MatchMode::ordinal_ignore_case, items},
+         {"edited", u"edited_", MatchMode::exact, edited_groups}},
+        {u"i", u"it", u"ite", u"it", u"ix"}};
+}
 }

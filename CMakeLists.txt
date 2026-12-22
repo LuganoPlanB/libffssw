@@ -172,6 +172,18 @@ if(BUILD_TESTING)
     add_executable(bench_smoke tests/bench_smoke.cpp)
     target_link_libraries(bench_smoke PRIVATE ffssw_corpus ffssw_reference)
     add_test(NAME bench_smoke COMMAND bench_smoke)
+    add_executable(bench_fixture tests/bench_fixture.cpp)
+    target_link_libraries(bench_fixture PRIVATE ffssw_corpus)
+    add_test(NAME bench_fixture COMMAND bench_fixture)
+    set_tests_properties(bench_fixture PROPERTIES TIMEOUT 60)
+    add_test(NAME bench_fixture_live COMMAND ntfs_inventory --bench-live)
+    set_tests_properties(bench_fixture_live PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+    add_executable(ffssw_measure bench/measure.cpp src/abi.cpp src/windows/folder.cpp
+        src/windows/ntfs/inventory.cpp)
+    target_compile_definitions(ffssw_measure PRIVATE FFSSW_STATIC
+        "FFSSW_MEASURE_CONFIG=\"$<CONFIG>\"")
+    target_include_directories(ffssw_measure PRIVATE include tests)
+    target_link_libraries(ffssw_measure PRIVATE ffssw_corpus ffssw_cache Psapi)
     add_executable(folder_client tests/folder_client.cpp)
     target_compile_features(folder_client PRIVATE cxx_std_23)
     add_test(NAME folder_client COMMAND folder_client $<TARGET_FILE:ffssw_find>)
@@ -248,6 +260,9 @@ if(BUILD_TESTING)
 
     get_filename_component(linker_directory "${CMAKE_LINKER}" DIRECTORY)
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME bench_compare COMMAND Python3::Interpreter
+        "${CMAKE_CURRENT_SOURCE_DIR}/bench/compare.py" --self-test $<TARGET_FILE:ffssw_measure>)
+    set_tests_properties(bench_compare PROPERTIES TIMEOUT 120)
     string(TOLOWER "${CMAKE_VS_PLATFORM_NAME}" abi_arch)
     add_test(NAME abi_upgrade COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/abi/upgrade.py"
         "--cmake=${CMAKE_COMMAND}" "--generator=${CMAKE_GENERATOR}"
