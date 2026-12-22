@@ -379,3 +379,99 @@ The archive is outside build targets. Production retains unconditional scalar
 matching on every CPU, with no CPU dispatch or public experiment switch.
 `simd_fallback` compares scalar and paged C ABI results to the independent oracle
 for all seven L4 workloads in both matching modes, including non-ASCII fallback.
+
+## Trigram experiment: retain offline opt-in only
+
+L11 retains `winsearch_trigram`, `trigram_bench` and `trigram_diff` as buildable
+benchmark/test targets under `BUILD_TESTING`. Production never constructs an index
+or dispatches to it; the DLL and public C cursor always use scalar matching.
+An offline C++ experiment opts in by constructing `experimental::TrigramIndex`
+with a non-null shared immutable snapshot and calling `scan` with that snapshot.
+This is an internal interface, not an installed API or public switch.
+
+The 48-bit keys contain exactly three UTF-16 units. Flat postings contain unique
+ordered ranks; intersection starts with the shortest list and scalar matching
+verifies each surviving name. Holding the source snapshot pins its identity.
+Different snapshots, terms shorter than three units and ordinal insensitive
+matching use scalar fallback. The prototype eagerly materializes all hits;
+its first-page measurement therefore includes the whole intersection and scalar
+verification, even for dense matches. A future lazy cursor would need separate
+implementation and measurement before any production policy could be considered.
+
+Thirty alternating baselineA / trigram / baselineB scans used each original L4
+workload unchanged, plus exact `000` (very common trigram) and `QQQ` (absent).
+The seed-42 100K and 1M checksums remain 2308702602871994704 and
+13516740262262335517. All 1,620 timed scans checked complete ordered IDs against
+a scalar warmup outside timing. Baselines use the retained public cursor in
+50-hit pages, including creation and exhaustion; variants use the eager internal
+interface including matcher construction. Both reserve output before timing.
+Process CPU uses coarse 15.625 ms accounting, so zero means below its resolution.
+No accelerators remain from L8–L10 to combine; scalar is the fastest retained scan.
+Same Windows x64/MSVC 14.42 Release machine as L10, Intel Core Ultra 7 258V.
+
+| 1M term | Scalar A / B first p95 ms | Trigram first p95 ms | Scalar A / B all p95 ms | Trigram all p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| absent | 142.105 / 141.305 | 0.0139 | 142.107 / 141.307 | 0.0140 |
+| rare | 132.987 / 133.849 | 0.0207 | 132.989 / 133.852 | 0.0207 |
+| common (`report_`) | 53.514 / 51.480 | 18.500 | 139.220 / 137.314 | 18.500 |
+| common trigram (`000`) | 0.0211 / 0.0144 | 198.095 | 190.458 / 175.824 | 198.095 |
+| short/all-hit (fallback) | 0.0126 / 0.0112 | 140.834 | 143.583 / 142.028 | 140.834 |
+
+Rare and absent gains exceed measured spread at both sizes: 1M rare baseline
+all-hit exhaustion ranges were 127.639–134.679 / 126.971–133.895 ms, versus
+0.0177–0.0231 ms. At 100K rare ranges were 2.5223–8.7108 / 2.5615–9.7180 ms,
+versus 0.0023–0.0093 ms. For `000`, 1M exhaustion overlaps baseline spread
+(141.752–196.992 / 142.655–179.035 ms versus 141.909–202.214 ms), while first
+page regresses substantially. Short and insensitive fallback retain scalar
+exhaustion but eager collection delays the first page. At 1M absent/rare CPU
+p95 was 0 ms at accounting resolution versus 140.625–156.250 ms baseline;
+`000` CPU p95 was 171.875 ms versus 187.500 ms. Raw samples and all category
+min/max/p95/CPU/memory values are in `measurements/trigram-{100k,1m,summary}.csv`.
+
+The cost observations in `measurements/trigram-costs.csv` are single builds,
+not 30-run build distributions. At 100K / 1M, index construction took
+242.389 / 2803.790 ms and retained posting/list capacity was
+9,443,520 / 95,855,880 bytes (94.44 / 95.86 extra bytes per entry, excluding
+the pinned shared snapshot and object header). Exact reservation bounds builder
+postings and final arrays; peak still includes both simultaneously. Initial
+process peak working set was 62,926,848 / 585,793,536 bytes. Private process
+usage rose from 12,070,912 / 111,927,296 before indexing to
+21,573,632 / 207,855,616 bytes after it. These are process observations, not
+allocator-isolated measurements; runtime, output and warmup vectors also count.
+
+Refresh copied the same catalogue plus one insertion, validated and sorted it,
+then rebuilt all postings while the old snapshot and index remained pinned.
+At 100K / 1M this cost 39.981 / 825.435 ms for catalogue rebuild plus
+226.937 / 2887.760 ms for indexing, totaling 266.917 / 3713.200 ms before a
+replacement could be published. Pinned old/new private usage reached
+42,958,848 / 415,236,096 bytes and cumulative peak working set
+82,227,200 / 779,313,152 bytes. Index maintenance dominates these updates;
+the benchmark covers in-memory publication readiness, not NTFS I/O or lock time.
+No incremental postings maintenance was implemented or claimed.
+
+Conservative amortization uses the faster baseline minimum minus the variant
+maximum exhaustion time, rounded up against one additional index build.
+The initial build needs approximately 97 / 23 rare queries or 69 / 21 absent
+queries at 100K / 1M before repaying that CPU wall cost. Memory and dense-query
+first-page penalties do not amortize through these counts. Each refresh incurs
+a new rebuild cost. This supports a workload-specific offline opt-in for stable
+catalogues with repeated selective queries, and rejects automatic production
+indexing or dispatch. No production snapshot/update overhead was added.
+
+Reproduce from the source tree with the existing VS17 environment:
+
+```powershell
+cmake --preset release
+cmake --build --preset release --target trigram_bench trigram_diff
+ctest --preset release --output-on-failure --no-tests=error -R trigram_diff
+./out/build/release/Release/trigram_bench.exe 100000 30 docs/measurements/trigram-100k.csv
+./out/build/release/Release/trigram_bench.exe 1000000 30 docs/measurements/trigram-1m.csv
+python docs/measurements/summarize_trigram.py > docs/measurements/trigram-summary.csv
+```
+
+The benchmark prints construction and pinned-refresh counters for the costs
+table. `trigram_diff` covers repeated grams, forward and reverse out-of-order
+grams (`abcXbcd`, `bcdXabc` versus `abcd`), surrogate windows, Unicode,
+short/insensitive fallback and replacement snapshots. `trigram_fallback` checks
+production C ABI pages against the independent oracle with the index disabled,
+including pathological names, unsupported modes for the accelerator, and refresh.
