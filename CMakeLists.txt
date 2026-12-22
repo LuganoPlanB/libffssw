@@ -4,7 +4,7 @@ project(libffssw VERSION ${FFSSW_VERSION} DESCRIPTION "The Fastest File System S
 include(GNUInstallDirs)
 
 if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-    message(FATAL_ERROR "libffssw requires Windows x64 and MSVC")
+    message(FATAL_ERROR "libffssw requires Windows x64 or ARM64 and MSVC")
 endif()
 
 add_library(ffssw_build_probe OBJECT src/build_probe.cpp)
@@ -199,8 +199,11 @@ install(FILES examples/package/CMakeLists.txt examples/package/version.c example
 install(FILES docs/abi-exports.txt DESTINATION ${CMAKE_INSTALL_DATADIR}/libffssw)
 set(FFSSW_PACKAGE_TEST_ROOT "$ENV{TEMP}" CACHE PATH "Parent for fresh private package test directories")
 if(BUILD_TESTING)
+    get_filename_component(linker_directory "${CMAKE_LINKER}" DIRECTORY)
     add_test(NAME package_consumer COMMAND ${CMAKE_COMMAND}
         -DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR} -DCONFIG=$<CONFIG>
+        -DPLATFORM=${CMAKE_VS_PLATFORM_NAME}
+        -DTOOL_DIR=${linker_directory}
         -DGENERATOR_INSTANCE=${CMAKE_GENERATOR_INSTANCE}
         -DGENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}
         -DTEST_ROOT=${FFSSW_PACKAGE_TEST_ROOT}

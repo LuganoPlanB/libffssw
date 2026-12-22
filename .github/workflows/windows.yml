@@ -1,0 +1,67 @@
+name: Windows tests
+
+on:
+  pull_request:
+  merge_group:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.arch }} / ${{ matrix.config }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+        config: [debug, release]
+        include:
+          - arch: x64
+            runner: windows-2022
+            suffix: ''
+          - arch: arm64
+            runner: windows-11-arm
+            suffix: -arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      PRESET: ${{ matrix.config }}${{ matrix.suffix }}
+      VERSION: ${{ inputs.version || '0.1.0' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure native MSVC
+        run: |
+          if ($env:RUNNER_ARCH -ne '${{ matrix.arch }}') { throw 'Unexpected runner architecture' }
+          cmake --preset $env:PRESET "-DFFSSW_VERSION=$env:VERSION"
+      - name: Build
+        run: cmake --build --preset $env:PRESET --parallel 3
+      - name: Test DLL, machine type, exports and installed consumers
+        run: ctest --preset $env:PRESET --output-on-failure --no-tests=error
+      - name: Stage SDK and verify DLL version
+        if: matrix.config == 'release'
+        run: |
+          cmake --install "out/build/$env:PRESET" --config Release --prefix out/stage
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dll = Get-Item out/stage/bin/ffssw.dll
+          if ($dll.VersionInfo.ProductVersion -ne $env:VERSION) { throw 'DLL version mismatch' }
+          New-Item -ItemType Directory out/assets | Out-Null
+          if ($env:RUNNER_ARCH -eq 'X64') { Copy-Item $dll.FullName out/assets }
+          Compress-Archive -Path out/stage/* -DestinationPath "out/assets/libffssw-$env:VERSION-windows-${{ matrix.arch }}.zip"
+          Set-Location out/assets
+          Get-ChildItem -File | Get-FileHash | ForEach-Object {
+            "$($_.Hash)  $([IO.Path]::GetFileName($_.Path))"
+          } | Set-Content -Encoding ascii "../${{ matrix.arch }}.sha256"
+          Move-Item "../${{ matrix.arch }}.sha256" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.config == 'release' && inputs.version != ''
+        with:
+          name: windows-${{ matrix.arch }}
+          path: out/assets/
+          if-no-files-found: error

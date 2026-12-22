@@ -2,10 +2,10 @@
 
 ## Use the SDK
 
-Download the [Windows x64 SDK](https://github.com/LuganoPlanB/libffssw/releases/latest)
+Download the [SDK for Windows x64 or ARM64](https://github.com/LuganoPlanB/libffssw/releases/latest)
 and compare its SHA-256 hash with the entry in `SHA256SUMS.txt`. Extract
 the whole archive so CMake can find the header, import library and DLL.
-Install the Microsoft Visual C++ v14 x64 runtime. Windows supplies the system
+Install the Microsoft Visual C++ v14 runtime for your target architecture. Windows supplies the system
 libraries and Universal CRT.
 
 Set `CMAKE_PREFIX_PATH` to the extracted directory. In your CMake project,
@@ -24,8 +24,9 @@ shows the functions you can call.
 
 ## Build from source
 
-Install Visual Studio 2022 with the C++ tools, a Windows SDK and CMake 3.25
-or later. Open Developer PowerShell in the repository root. To match a tagged
+Install Visual Studio 2022 with the C++ tools, a Windows SDK and CMake 3.25 or later.
+
+Open Developer PowerShell in the repository root. To match a tagged
 release, check out that tag and append its numeric version to the configure
 command, for example `-DFFSSW_VERSION=0.1.0`.
 
@@ -36,7 +37,17 @@ ctest --preset release --output-on-failure --no-tests=error
 .\out\build\release\Release\ffssw_find.exe "$PWD\include" ".h"
 ```
 
-For a Debug build, use `debug` in all three preset commands. See the
+The example above builds for x64. Choose the same preset for all three commands.
+
+| Target | Debug | Release |
+| --- | --- | --- |
+| Windows x64 | `debug` | `release` |
+| Windows ARM64 | `debug-arm64` | `release-arm64` |
+
+For ARM64, install the ARM64 C++ tools and run the tests on an ARM64 machine.
+The build directory follows the preset name.
+
+See the
 [folder guide](https://plan-b.foundation/libffssw/folder_guide.html)
 for search options, path limits, exit codes and partial results.
 
@@ -46,7 +57,9 @@ The [C example](https://github.com/LuganoPlanB/libffssw/blob/main/examples/packa
 checks the ABI version and error handling. The
 [C++ example](https://github.com/LuganoPlanB/libffssw/blob/main/examples/package/search.cpp)
 releases the index before it finishes reading results. It expects exactly
-one entry in the folder.
+one entry in the folder. For ARM64, install from `out/build/release-arm64`
+and configure the consumer with `-A ARM64`. Use a separate staging directory
+and consumer build directory for each architecture.
 
 ```powershell
 cmake --install out/build/release --config Release --prefix out/stage
@@ -96,7 +109,8 @@ raise the major version, features the minor version and fixes the patch
 version. Documentation changes alone don't trigger a release. The C ABI
 has its own version number.
 
-Every release includes the DLL, SDK ZIP and checksums. GitHub provides
+The standalone DLL targets x64. Each SDK ZIP contains its own
+`bin/ffssw.dll`. The release also includes checksums. GitHub provides
 the matching source archive at the tag. See the
 [benchmark guide](https://github.com/LuganoPlanB/libffssw/blob/main/docs/performance.md)
 for the machine, compiler settings and limits of the published measurements.

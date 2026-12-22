@@ -43,42 +43,9 @@ jobs:
   build:
     needs: version
     if: needs.version.outputs.number != ''
-    runs-on: windows-2022
-    env:
-      VERSION: ${{ needs.version.outputs.number }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Configure MSVC x64
-        run: |
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -version '[17.0,18.0)' -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (!$vs) { throw 'Visual Studio 2022 missing' }
-          $toolset = (Get-Content "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt" -Raw).Trim()
-          "$vs\VC\Tools\MSVC\$toolset\bin\Hostx64\x64" >> $env:GITHUB_PATH
-          cmake --preset release "-DFFSSW_VERSION=$env:VERSION"
-      - name: Build
-        run: cmake --build --preset release --parallel 3
-      - name: Test DLL, exports and installed consumers
-        run: ctest --preset release --output-on-failure --no-tests=error
-      - name: Stage SDK and verify DLL version
-        run: |
-          cmake --install out/build/release --config Release --prefix out/stage
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $dll = Get-Item out/stage/bin/ffssw.dll
-          if ($dll.VersionInfo.ProductVersion -ne $env:VERSION) { throw 'DLL version mismatch' }
-          New-Item -ItemType Directory out/assets | Out-Null
-          Copy-Item $dll.FullName out/assets
-          Compress-Archive -Path out/stage/* -DestinationPath "out/assets/libffssw-$env:VERSION-windows-x64.zip"
-          Set-Location out/assets
-          Get-FileHash ffssw.dll,*.zip | ForEach-Object {
-            "$($_.Hash)  $([IO.Path]::GetFileName($_.Path))"
-          } | Set-Content -Encoding ascii SHA256SUMS.txt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-x64
-          path: out/assets/
-          if-no-files-found: error
+    uses: ./.github/workflows/windows.yml
+    with:
+      version: ${{ needs.version.outputs.number }}
 
   publish:
     needs: [version, build]
@@ -88,14 +55,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: windows-x64
+          pattern: windows-*
+          merge-multiple: true
       - name: Publish verified Windows binaries and matching sources
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.number }}
         run: |
+          cat x64.sha256 arm64.sha256 > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "libffssw $VERSION" --generate-notes \
-            --notes "Windows x64. Install the Microsoft Visual C++ v14 x64 runtime. The SDK ZIP includes the DLL, import library, public header, CMake files, examples and GPL notices. See https://plan-b.foundation/libffssw/ for the API." \
-            ffssw.dll "libffssw-$VERSION-windows-x64.zip" SHA256SUMS.txt
+            --notes "Windows x64 and ARM64. The standalone DLL targets x64. Install the Microsoft Visual C++ v14 runtime for your platform. Each SDK ZIP includes the DLL, import library, public header, CMake files, examples and GPL notices. See https://plan-b.foundation/libffssw/ for the API." \
+            ffssw.dll "libffssw-$VERSION-windows-x64.zip" "libffssw-$VERSION-windows-arm64.zip" SHA256SUMS.txt

@@ -8,7 +8,8 @@ For a changing NTFS volume, you can refresh the index from the USN journal.
 
 [Download the x64 DLL](https://github.com/LuganoPlanB/libffssw/releases/latest/download/ffssw.dll)
 or [get the SDK and checksums](https://github.com/LuganoPlanB/libffssw/releases/latest).
-Install the Microsoft Visual C++ v14 x64 runtime.
+For ARM64, use the DLL in the ARM64 SDK. Install the Microsoft Visual C++
+v14 runtime for your architecture.
 
 - [Run your first search](https://plan-b.foundation/libffssw/) or [read the C example](https://github.com/LuganoPlanB/libffssw/blob/main/examples/find.c).
 - [Build from source and link the DLL](https://github.com/LuganoPlanB/libffssw/blob/main/docs/release.md).

@@ -1,7 +1,7 @@
 # Search a folder {#mainpage}
 
 <div class="intro">
-<div class="kicker">WINDOWS X64 &nbsp; / &nbsp; C API</div>
+<div class="kicker">WINDOWS X64 + ARM64 &nbsp; / &nbsp; C API</div>
 <div class="headline">Find files by name</div>
 <div>Scan a folder once, then search the names in memory. You can run several queries at the same time with your usual Windows permissions.</div>
 </div>
@@ -10,7 +10,7 @@
 
 [Build the example](https://github.com/LuganoPlanB/libffssw/blob/main/docs/release.md)
 and run it from the repository root. This command finds names containing `.h`
-in the public include directory. You should see `libffssw.h`.
+in the public include directory. You should see `libffssw.h`. On ARM64, use `release-arm64` in the path below.
 
 ~~~{.powershell}
 .\out\build\release\Release\ffssw_find.exe "$PWD\include" ".h"
