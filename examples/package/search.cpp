@@ -7,9 +7,10 @@ int wmain(int argc, wchar_t **argv) {
     const std::wstring_view root(argv[1]);
     ffssw_index *raw = nullptr;
     uint64_t skipped = 0;
-    if (ffssw_open_folder(reinterpret_cast<const uint16_t *>(root.data()),
-        root.size(), nullptr, nullptr, &raw, &skipped) != FFSSW_OK) return 2;
+    const auto status = ffssw_open_folder(reinterpret_cast<const uint16_t *>(root.data()),
+        root.size(), nullptr, nullptr, &raw, &skipped);
     std::unique_ptr<ffssw_index, decltype(&ffssw_index_release)> index(raw, ffssw_index_release);
+    if (status != FFSSW_OK) return 2; // The owner also releases partial results.
     ffssw_query *cursor = nullptr;
     if (ffssw_query_create(index.get(), nullptr, 0, FFSSW_MATCH_EXACT, &cursor) != FFSSW_OK) return 3;
     std::unique_ptr<ffssw_query, decltype(&ffssw_query_release)> query(cursor, ffssw_query_release);

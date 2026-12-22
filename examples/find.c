@@ -47,6 +47,7 @@ static int write_text(DWORD stream, const wchar_t *text, size_t units) {
 static int diagnostic(const wchar_t *message) {
     return write_text(STD_ERROR_HANDLE, message, wcslen(message));
 }
+//! [search]
 int wmain(int argc, wchar_t **argv) {
     ffssw_index *index = NULL;
     ffssw_query *query = NULL;
@@ -102,3 +103,4 @@ cleanup:
     ffssw_index_release(index);
     return result;
 }
+//! [search]

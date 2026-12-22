@@ -7,6 +7,19 @@ Copyright (C) 2026-2027 Denis Roio, Plan-B foundation
 Licensed under GPL-3.0-or-later; see LICENSE and NOTICE. Local installation and
 release-candidate validation are described in [docs/release.md](docs/release.md).
 
+## API documentation
+
+[Read the API guide and reference](https://luganoplanb.github.io/libffssw/).
+Start with `ffssw_open_folder`, create a query, then read pages of IDs and
+copy the paths you need. See [the complete C example](examples/find.c).
+
+For an offline copy, run `python docs/api/build.py` from the source checkout
+with Python 3 and Doxygen 1.17.0 on PATH. Open `out/docs/html/index.html`.
+The site uses the [Lugano Plan B branding kit](https://plan-b.foundation/branding/)
+and its [original white logo](https://plan-b.foundation/branding/assets/logos/lugano_planb_2026_logo_wide_white.svg).
+
+## Build and run
+
 A Windows x64 C++23 DLL with a C interface for literal filename searches.
 Requires Visual Studio 2022 with the C++ toolchain and CMake 3.25 or newer.
 From a developer PowerShell in this directory:
