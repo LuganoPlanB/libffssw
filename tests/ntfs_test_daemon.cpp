@@ -78,14 +78,9 @@ int wmain(int argc, wchar_t **argv) {
         BOOL connected = ConnectNamedPipe(pipe.value, &operation);
         DWORD status = connected ? ERROR_SUCCESS : GetLastError();
         if (status == ERROR_IO_PENDING) {
-            // Idle shutdown after two hours; individual requests have five-second deadlines.
-            if (WaitForSingleObject(event.value, 7200000) != WAIT_OBJECT_0) {
-                CancelIoEx(pipe.value, &operation);
-                WaitForSingleObject(event.value, INFINITE);
-                return 0;
-            }
+            // Wait indefinitely for a client. Connected transfers retain their deadlines.
             DWORD ignored{};
-            connected = GetOverlappedResult(pipe.value, &operation, &ignored, FALSE);
+            connected = GetOverlappedResult(pipe.value, &operation, &ignored, TRUE);
         } else
             connected = connected || status == ERROR_PIPE_CONNECTED;
         if (!connected)
