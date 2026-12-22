@@ -23,7 +23,7 @@ endif()
 if(GENERATOR_TOOLSET)
     list(APPEND generator_options "-T${GENERATOR_TOOLSET}")
 endif()
-run("${CMAKE_COMMAND}" -S "${work}/source" -B "${work}/consumer" -G "Visual Studio 17 2022" -A "${PLATFORM}"
+run("${CMAKE_COMMAND}" -S "${work}/source" -B "${work}/consumer" -G "${GENERATOR}" -A "${PLATFORM}"
     "-DCMAKE_PREFIX_PATH=${prefix}" ${generator_options})
 run("${CMAKE_COMMAND}" --build "${work}/consumer" --config "${CONFIG}")
 file(MAKE_DIRECTORY "${work}/fixture")

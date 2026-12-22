@@ -202,6 +202,7 @@ if(BUILD_TESTING)
     get_filename_component(linker_directory "${CMAKE_LINKER}" DIRECTORY)
     add_test(NAME package_consumer COMMAND ${CMAKE_COMMAND}
         -DBUILD_DIR=${CMAKE_CURRENT_BINARY_DIR} -DCONFIG=$<CONFIG>
+        -DGENERATOR=${CMAKE_GENERATOR}
         -DPLATFORM=${CMAKE_VS_PLATFORM_NAME}
         -DTOOL_DIR=${linker_directory}
         -DGENERATOR_INSTANCE=${CMAKE_GENERATOR_INSTANCE}
