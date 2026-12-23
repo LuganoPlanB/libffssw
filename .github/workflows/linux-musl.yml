@@ -1,0 +1,63 @@
+name: Linux static SDK
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install user-mode emulators
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user ninja-build
+      - uses: dyne/musl-action@abc4ba007dfe8305b78ca772445db4418090e64f
+        id: x86
+        with:
+          target_arch: x86_64
+          version: v4.0.0
+          sha256: 53d059be3b7ade7411c402fc57319400971490b4d4bc9b433a6f52e059c111ac
+      - uses: dyne/musl-action@abc4ba007dfe8305b78ca772445db4418090e64f
+        id: arm64
+        with:
+          target_arch: arm_64
+          version: v4.0.0
+          sha256: 518406300957218a6e2b9f7f71fe47e023c4fd2f2e110dd7f99caec4f50818c1
+      - uses: dyne/musl-action@abc4ba007dfe8305b78ca772445db4418090e64f
+        id: armhf
+        with:
+          target_arch: arm_hf
+          version: v4.0.0
+          sha256: eb261ef87871b475eb2d6daef4161168307a9e6c7e01f719a7d9e770af61c620
+      - uses: dyne/musl-action@abc4ba007dfe8305b78ca772445db4418090e64f
+        id: riscv
+        with:
+          target_arch: riscv_64
+          version: v4.0.0
+          sha256: 4761b974ca7bfd05590f7937213044cf3e933a276d60b29c0668a60b1dd8f8fc
+      - name: Build, test and package all four targets
+        env:
+          X86_CC: ${{ steps.x86.outputs.CC }}
+          X86_CXX: ${{ steps.x86.outputs.CXX }}
+          ARM64_CC: ${{ steps.arm64.outputs.CC }}
+          ARM64_CXX: ${{ steps.arm64.outputs.CXX }}
+          ARMHF_CC: ${{ steps.armhf.outputs.CC }}
+          ARMHF_CXX: ${{ steps.armhf.outputs.CXX }}
+          RISCV_CC: ${{ steps.riscv.outputs.CC }}
+          RISCV_CXX: ${{ steps.riscv.outputs.CXX }}
+        run: bash packaging/linux-musl.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: out/libffssw-linux-musl.tar.xz
+          archive: false
+          if-no-files-found: error
