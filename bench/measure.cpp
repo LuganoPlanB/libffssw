@@ -53,24 +53,74 @@ std::uint64_t result_digest(std::span<const EntryId> ids) {
     return hash;
 }
 
+std::uint64_t path_digest(std::uint64_t digest, std::size_t size,
+                          std::uint16_t first, std::uint16_t last) {
+    return (digest * 1099511628211ULL) ^ (std::uint64_t{size} << 32) ^
+           (std::uint64_t{first} << 16) ^ last;
+}
+
+std::uint64_t verify_paths(const ffssw_index& index, const bench::Workload& workload,
+                           std::span<const EntryId> ids) {
+    auto cursor = query(index, workload.term, workload.mode);
+    std::vector<EntryId> ancestors;
+    std::vector<std::uint16_t> reference, rendered;
+    std::uint64_t signature{};
+    for (auto id : ids) {
+        ancestors.clear();
+        reference.clear();
+        for (auto current = id; current != root_id;
+             current = index.snapshot->entries()[current].parent)
+            ancestors.push_back(current);
+        for (auto component = ancestors.rbegin(); component != ancestors.rend(); ++component) {
+            if (component != ancestors.rbegin()) reference.push_back(u'\\');
+            const auto name = index.snapshot->name(*component);
+            reference.insert(reference.end(), name.begin(), name.end());
+        }
+        reference.push_back(0);
+        rendered.resize(reference.size());
+        std::size_t required{};
+        CHECK(ffssw_path_copy(cursor.get(), id, rendered.data(), rendered.size(), &required) == FFSSW_OK);
+        CHECK(required == reference.size() && rendered == reference);
+        signature = path_digest(signature, required, reference.front(), reference[required - 2]);
+    }
+    return signature;
+}
+
 void sample(const ffssw_index& index, const bench::Workload& workload, std::span<EntryId> output,
-            std::string_view phase, std::string_view control) {
+            std::string_view phase, std::string_view control, bool render_paths) {
     constexpr std::size_t page = 50;
     std::size_t count{}, offset{};
+    std::uint64_t paths{};
+    std::vector<std::uint16_t> path;
+    const auto render = [&](const ffssw_query* cursor, std::size_t start, std::size_t size) {
+        if (!render_paths) return;
+        for (auto id : output.subspan(start, size)) {
+            std::size_t required{};
+            auto status = ffssw_path_copy(cursor, id, path.data(), path.size(), &required);
+            if (status == FFSSW_BUFFER_TOO_SMALL) {
+                path.resize(required);
+                status = ffssw_path_copy(cursor, id, path.data(), path.size(), &required);
+            }
+            CHECK(status == FFSSW_OK && required > 1 && path[required - 1] == 0);
+            paths = path_digest(paths, required, path.front(), path[required - 2]);
+        }
+    };
     const auto start = Clock::now();
     auto cursor = query(index, workload.term, workload.mode);
     if (control == "slow") std::this_thread::sleep_for(std::chrono::milliseconds(3));
     CHECK(ffssw_query_next(cursor.get(), output.data(), page, &count) == FFSSW_OK);
+    render(cursor.get(), 0, count);
     const auto first = elapsed(start);
     while (count != 0) {
         offset += count;
         CHECK(offset + page <= output.size());
         CHECK(ffssw_query_next(cursor.get(), output.data() + offset, page, &count) == FFSSW_OK);
+        render(cursor.get(), offset, count);
     }
     const auto all = elapsed(start);
     if (control == "wrong" && offset != 0) output[0] = root_id;
     std::cout << phase << ' ' << first << ' ' << all << ' '
-              << offset << ' ' << result_digest(output.first(offset)) << '\n';
+              << offset << ' ' << (result_digest(output.first(offset)) ^ paths) << '\n';
 }
 
 double cancellation(const ffssw_index& index) {
@@ -183,6 +233,8 @@ void lifecycle(std::shared_ptr<const Snapshot> snapshot) {
 }
 
 int main(int argc, char** argv) try {
+    const bool render_paths = argc > 5 && std::string_view(argv[argc - 1]) == "paths";
+    if (render_paths) --argc;
     CHECK(argc == 5 || argc == 6);
     const auto entries = number(argv[1]);
     const auto seed = number(argv[2]);
@@ -210,9 +262,9 @@ int main(int argc, char** argv) try {
     std::cout << "compiler " << _MSC_FULL_VER << ' ' << _MSVC_LANG << ' '
               << FFSSW_MEASURE_CONFIG << ' ' << architecture << '\n';
     std::vector<EntryId> output(entries + 50);
-    sample(index, *workload, output, "first", control);
+    sample(index, *workload, output, "first", control, render_paths);
     for (std::size_t i = 0; i < runs; ++i)
-        sample(index, *workload, output, "warm", control);
+        sample(index, *workload, output, "warm", control, render_paths);
     const auto steady = memory();
     std::cout << "steady_working_set_bytes " << steady.WorkingSetSize << '\n';
     std::uint64_t logical = index.snapshot->entries().size() * sizeof(Entry) + entries * sizeof(EntryId);
@@ -227,7 +279,10 @@ int main(int argc, char** argv) try {
     CHECK(matcher);
     auto expected = scalar_scan(*index.snapshot, *matcher);
     CHECK(expected);
-    std::cout << "oracle " << workload->expected_hits << ' ' << result_digest(*expected) << '\n';
+    const auto expected_paths = render_paths ? verify_paths(index, *workload, *expected) : 0;
+    if (render_paths) std::cout << "paths_verified " << expected->size() << '\n';
+    std::cout << "oracle " << workload->expected_hits << ' '
+              << (result_digest(*expected) ^ expected_paths) << '\n';
     if (category == "absent") {
         for (std::size_t i = 0; i < runs; ++i)
             std::cout << "cancel_ms " << cancellation(index) << '\n';

@@ -30,10 +30,12 @@ def percentile(samples, percent):
     return ranked[math.ceil(len(ranked) * percent / 100) - 1]
 
 
-def measure(binary, directory, entries, seed, samples, category, control=None):
+def measure(binary, directory, entries, seed, samples, category, control=None, paths=False):
     command = [str(binary), str(entries), str(seed), str(samples), category]
     if control:
         command.append(control)
+    if paths:
+        command.append("paths")
     result = subprocess.run(
         command, cwd=directory, text=True, encoding="utf-8",
         capture_output=True, timeout=180, check=True,
@@ -60,6 +62,8 @@ def measure(binary, directory, entries, seed, samples, category, control=None):
                            "configuration": config, "architecture": architecture}
         elif key == "oracle" and key not in record:
             record[key] = tuple(map(int, values))
+        elif paths and key == "paths_verified" and key not in record:
+            record[key] = int(values[0])
         else:
             raise ValueError(f"unexpected measurement record {key!r}")
 
@@ -78,19 +82,20 @@ def measure(binary, directory, entries, seed, samples, category, control=None):
         len(record["first"]) != 1
         or len(record["warm"]) != samples
         or len(record["cancel_ms"]) != (samples if category == "absent" else 0)
+        or (paths and record.get("paths_verified") != record["oracle"][0])
         or not all(math.isfinite(value) and value > 0 for value in numeric)
     ):
         raise ValueError(f"{category}: incomplete samples or invalid metrics")
     return record
 
 
-def collect(baseline, candidate, directory, entries, seed, samples, blocks):
+def collect(baseline, candidate, directory, entries, seed, samples, blocks, paths=False):
     results = []
     for block in range(blocks):
         readings = {}
         for role, binary in zip(ROLES, (baseline, candidate, baseline)):
             readings[role] = {
-                category: measure(binary, directory, entries, seed, samples, category)
+                category: measure(binary, directory, entries, seed, samples, category, paths=paths)
                 for category in CLASSES
             }
         results.append(readings)
@@ -196,14 +201,14 @@ def compare(blocks, primary=None):
     }
 
 
-def controls(binary, directory, original, entries, seed, samples):
+def controls(binary, directory, original, entries, seed, samples, paths=False):
     # Rerun the affected class in A/B/A order for each negative control.
     slow = copy.deepcopy(original)
     for block in slow:
         for role in ROLES:
             block[role]["common"] = measure(
                 binary, directory, entries, seed, samples, "common",
-                "slow" if role == "candidate" else None,
+                "slow" if role == "candidate" else None, paths=paths,
             )
     result = compare(slow, "common/warm/first50_p95_ms")
     key = "common/warm/first50_p95_ms"
@@ -213,7 +218,7 @@ def controls(binary, directory, original, entries, seed, samples):
     for role in ROLES:
         wrong[0][role]["rare"] = measure(
             binary, directory, entries, seed, samples, "rare",
-            "wrong" if role == "candidate" else None,
+            "wrong" if role == "candidate" else None, paths=paths,
         )
     rejected = compare(wrong)
     if rejected["verdict"] != "reject_result_drift" or rejected["drift"][0]["class"] != "rare":
@@ -278,14 +283,15 @@ def main():
     parser.add_argument("--samples-per-block", type=int, default=20)
     parser.add_argument("--primary")
     parser.add_argument("--controls", action="store_true")
+    parser.add_argument("--paths", action="store_true", help="Render paths as part of each query")
     args = parser.parse_args()
     if args.self_test:
         binary = args.self_test.resolve()
         with tempfile.TemporaryDirectory(prefix="bench-compare-", dir=Path.cwd()) as temp:
-            baseline = collect(binary, binary, temp, 256, 42, 20, 5)
+            baseline = collect(binary, binary, temp, 256, 42, 20, 5, paths=args.paths)
             if compare(baseline)["drift"]:
                 raise ValueError("unmodified control produced different results")
-            negative, _ = controls(binary, temp, baseline, 256, 42, 20)
+            negative, _ = controls(binary, temp, baseline, 256, 42, 20, paths=args.paths)
             print(json.dumps(negative, sort_keys=True))
         return 0
 
@@ -304,6 +310,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="bench-compare-", dir=args.raw.resolve().parent) as temp:
         blocks = collect(
             baseline, candidate, temp, args.entries, args.seed, args.samples_per_block, args.blocks,
+            paths=args.paths,
         )
         compiler = blocks[0]["baseline_before"]["absent"]["compiler"]
         if compiler["configuration"] != "Release" or compiler["architecture"] != "x64":
@@ -313,12 +320,14 @@ def main():
         if args.controls:
             negative, raw_controls = controls(
                 baseline, temp, blocks, args.entries, args.seed, args.samples_per_block,
+                paths=args.paths,
             )
     raw = {"blocks": blocks, "controls": raw_controls}
     args.raw.write_text(json.dumps(raw, indent=2) + "\n", encoding="utf-8")
     source = blocks[0]["baseline_before"]
     summary = {
         "schema": 1, "population": "synthetic", "seed": args.seed, "entries": args.entries,
+        "render_paths": args.paths,
         "fixture_digest": source["absent"]["fixture"],
         "observed_from": started, "observed_through": datetime.now(timezone.utc).isoformat(),
         "machine": machine(), "compiler": compiler, "build_flags": args.build_flags,
@@ -329,7 +338,8 @@ def main():
         "query_distributions": query_distributions(blocks),
         "result_sets": {
             category: {"hits": source[category]["oracle"][0],
-                       "ordered_id_digest": source[category]["oracle"][1]}
+                       ("ordered_id_and_path_boundary_digest" if args.paths else "ordered_id_digest"):
+                           source[category]["oracle"][1]}
             for category in CLASSES
         },
         "unavailable_metrics": {
