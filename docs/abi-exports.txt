@@ -2,7 +2,10 @@
 ffssw_checkpoint
 ffssw_get_abi_version
 ffssw_get_generation
+ffssw_get_stats
+ffssw_get_version
 ffssw_index_release
+ffssw_name_copy
 ffssw_open_folder
 ffssw_open_volume
 ffssw_path_copy
@@ -14,3 +17,4 @@ ffssw_rebuild
 ffssw_refresh
 ffssw_restore_volume
 ffssw_shutdown
+ffssw_status_string

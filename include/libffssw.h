@@ -54,6 +54,26 @@ typedef int32_t ffssw_status;
  */
 FFSSW_API ffssw_status ffssw_get_abi_version(uint32_t *out);
 
+/** @brief Get the version built into the loaded DLL.
+ *
+ * Matches the DLL version resource and CMake package metadata. Release builds
+ * use the version supplied to CMake as FFSSW_VERSION. Development builds use
+ * the same setting, which defaults to "0.1.0" and carries no revision suffix.
+ * Concurrent callers may read the string.
+ *
+ * @return Immutable NUL-terminated UTF-8 owned by the DLL until it unloads.
+ * The caller must not free it.
+ */
+FFSSW_API const char *ffssw_get_version(void);
+
+/** @brief Get the stable name of a status, such as "FFSSW_OK".
+ *
+ * @param[in] status A status code. Unrecognized codes yield "FFSSW_UNKNOWN_STATUS".
+ * @return Immutable NUL-terminated UTF-8 owned by the DLL until it unloads.
+ * The caller must not free it. Concurrent callers may read the string.
+ */
+FFSSW_API const char *ffssw_status_string(ffssw_status status);
+
 /** @} */
 
 /** @defgroup handles Handles and lifetimes
@@ -139,6 +159,32 @@ FFSSW_API ffssw_status ffssw_rebuild(ffssw_index *index, ffssw_scan_cancel cance
  * @return FFSSW_OK or an error code.
  */
 FFSSW_API ffssw_status ffssw_get_generation(const ffssw_index *index, ffssw_generation *out);
+
+#define FFSSW_STATS_V1_SIZE UINT32_C(32) /**< Size in bytes of the version 1 statistics fields. */
+/** Statistics for the currently published snapshot. */
+typedef struct ffssw_stats {
+    uint32_t size; /**< Set to the byte size of the available buffer before calling. */
+    uint32_t state; /**< One of the FFSSW_GENERATION_* values. */
+    uint64_t generation; /**< Publication number for this index. */
+    uint64_t entries; /**< Searchable entries, excluding the synthetic root. */
+    uint64_t logical_storage_bytes; /**< Logical storage for the current snapshot. */
+} ffssw_stats;
+
+/** @brief Read the current index state and snapshot statistics together.
+ *
+ * A refresh may change the state before publishing a new generation. The generation,
+ * entry count and logical storage always describe the same published snapshot.
+ * Logical storage includes used entry records (including the synthetic root), the
+ * UTF-16 name arena contents and ordered IDs. It excludes unused capacity,
+ * container and allocator overhead, the source, and queries and their pinned snapshots.
+ *
+ * @param[in] index Folder or volume index. May be read concurrently with updates.
+ * @param[in,out] out Caller-owned record with its size initialized. The first
+ * sizeof(uint32_t) bytes must be readable. Sizes below FFSSW_STATS_V1_SIZE are
+ * rejected. Only the version 1 fields are written, and size is preserved.
+ * @return FFSSW_OK on success or an error code with the record left untouched.
+ */
+FFSSW_API ffssw_status ffssw_get_stats(const ffssw_index *index, ffssw_stats *out);
 /** @brief Stop updates and wait for the current writer to finish.
  *
  * Queries still work. Wait for all calls to finish before releasing the index.
@@ -257,6 +303,24 @@ FFSSW_API void ffssw_query_cancel(ffssw_query *query);
  * @return FFSSW_OK on copy, FFSSW_BUFFER_TOO_SMALL on measurement or insufficient space, or an error.
  */
 FFSSW_API ffssw_status ffssw_path_copy(const ffssw_query *query,
+    ffssw_entry_id id, uint16_t *buffer, size_t capacity, size_t *required);
+
+/** @brief Measure or copy a basename from the snapshot pinned by a query.
+ *
+ * This uses the same buffer convention as ffssw_path_copy(). Insufficient
+ * capacity leaves the buffer untouched. The name remains available after
+ * refreshing or releasing the index. Do not overlap calls on the same query,
+ * except for ffssw_query_cancel().
+ *
+ * @param[in] query Query that supplied the ID.
+ * @param[in] id Snapshot-local ID. Root ID zero yields an empty name.
+ * @param[out] buffer Destination or NULL for measurement.
+ * @param[in] capacity Buffer size in UTF-16 units. Use zero for measurement.
+ * @param[out] required Units including the trailing NUL. Zero on invalid arguments.
+ * @return FFSSW_OK on copy, FFSSW_BUFFER_TOO_SMALL on measurement or insufficient
+ * space, or FFSSW_INVALID_ARGUMENT for an invalid pointer, capacity or ID.
+ */
+FFSSW_API ffssw_status ffssw_name_copy(const ffssw_query *query,
     ffssw_entry_id id, uint16_t *buffer, size_t capacity, size_t *required);
 /** @brief Release an owned query.
  *

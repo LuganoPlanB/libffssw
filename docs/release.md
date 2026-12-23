@@ -33,7 +33,9 @@ without imposing an upper version limit.
 
 Open Developer PowerShell in the repository root. To match a tagged
 release, check out that tag and append its numeric version to the configure
-command, for example `-DFFSSW_VERSION=0.1.0`.
+command, for example `-DFFSSW_VERSION=0.1.0`. Development builds default to
+`0.1.0`. The value appears in the DLL resource, CMake package metadata and
+`ffssw_get_version()`.
 
 The test presets require Python 3.8 or later and two reference SDKs. Acquire
 the pinned ABI 1 SDK and the latest stable SDK before running the tests.
@@ -70,10 +72,11 @@ for search options, path limits, exit codes and partial results.
 ## Test an installed copy
 
 The [C example](https://github.com/LuganoPlanB/libffssw/blob/main/examples/package/version.c)
-checks the ABI version and error handling. The
+checks the ABI version, compares the DLL version with the package metadata and
+uses the status name to report a failed call. The
 [C++ example](https://github.com/LuganoPlanB/libffssw/blob/main/examples/package/search.cpp)
-releases the index before it finishes reading results. It expects exactly
-one entry in the folder. For ARM64, install from `out/build/release-arm64`
+checks the index statistics and releases the index before it reads the basename.
+It expects a folder containing only `needle.txt`. For ARM64, install from `out/build/release-arm64`
 and configure the consumer with `-A ARM64`. Use a separate staging directory
 and consumer build directory for each architecture.
 
