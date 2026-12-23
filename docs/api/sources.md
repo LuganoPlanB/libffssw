@@ -62,6 +62,41 @@ The folder entry point continues to create a static snapshot without a retained
 source. `linux_publication` exercises these rules against independent listings,
 including repeated delivery, gaps, cancellation and shutdown during a blocked scan.
 
+The internal Linux `WatchSession` startup adapter installs nonblocking,
+close-on-exec inotify watches on verified directory descriptors before listing.
+It discards a candidate when events arrived during enumeration and repeats a
+complete scan, including new or moved-in subtrees. An empty bounded drain defines
+the covered candidate's queue observation point; later edits remain queued.
+This is not an atomic namespace snapshot. Four unsuccessful quiet attempts, or
+an exhausted drain budget, fail explicitly. Aliases share the kernel watch with
+an identical mask. Failed registrations, unavailable inotify, or skipped entries
+discard the first candidate and return a full reconciliation marked as having
+no continuous coverage. Such a result must continue using full reconciliation.
+Cancellation and failed startup release the stream. This adapter is internal;
+public live refresh still uses the complete reconciliation path described above.
+
+Internal event observations carry a stream epoch. Bounded record parsing rejects
+short records, invalid lengths, unknown descriptors, descriptor reuse and queue
+overflow. Each rename end dirties its own parent immediately, so unmatched
+cookies also require listing reconciliation. Coalesced hints identify directory
+objects; every aliased occurrence of that identity must be reconciled. A normal
+directory self-move or deletion requests full reconciliation; a matching
+delete-self/ignored sequence retires the watch. Unexpected ignored watches,
+unmount, read loss or an unverifiable descriptor invalidate continuity.
+Observations then return rebuild-required until a successful scan establishes
+a new epoch. Watch allocation failure during startup instead returns an
+explicitly uncovered full scan. Remote and unrecognized filesystem providers
+also use that fallback. Overflow always takes precedence over rescan hints.
+
+Every covered observation independently compares bounded `/proc/self/mountinfo`
+snapshots, including when no event was queued. Changed or unavailable topology
+invalidates the active epoch; unavailable startup topology requires fallback.
+This conservative global check may rebuild for unrelated mount changes. It
+does not promise detection of a mount change and reversal between observations.
+The event collector consumes hints; retaining them through successful snapshot
+publication belongs to the incremental integration, which is not yet enabled
+through the public live adapter.
+
 For ext-family directories, a successful flags probe reports casefold as
 enabled or disabled; unavailable definitions, unsupported ioctls and probe
 denials leave it unknown. This observation is local to each opened directory
