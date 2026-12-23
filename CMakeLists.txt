@@ -45,10 +45,59 @@ set_target_properties(ffssw_build_probe PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 include(CTest)
 
-if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_library(ffssw_linux STATIC src/linux/walk.cpp src/linux/source.cpp src/linux/probe.cpp)
     target_link_libraries(ffssw_linux PUBLIC ffssw_core)
     target_include_directories(ffssw_linux PUBLIC include)
+    set_target_properties(ffssw_linux PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    add_library(ffssw SHARED src/abi.cpp src/info.cpp src/linux/api.cpp)
+    target_link_libraries(ffssw PRIVATE ffssw_linux)
+    target_compile_definitions(ffssw PRIVATE "FFSSW_BUILD_VERSION=\"${PROJECT_VERSION}\"")
+    target_include_directories(ffssw PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+    set_target_properties(ffssw PROPERTIES CXX_EXTENSIONS OFF CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON OUTPUT_NAME ffssw SOVERSION 2)
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/docs/abi-exports.txt" ffssw_exports REGEX "^ffssw_")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/docs/abi-exports.txt")
+    string(JOIN ";\n" ffssw_export_names ${ffssw_exports})
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ffssw.exports" "{ global:\n${ffssw_export_names};\nlocal: *; };\n")
+    target_link_options(ffssw PRIVATE "LINKER:--no-undefined"
+        "LINKER:--version-script=${CMAKE_CURRENT_BINARY_DIR}/ffssw.exports")
+    set_property(TARGET ffssw APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/ffssw.exports")
+endif()
+
+if(BUILD_TESTING)
+    add_executable(root_selector_c tests/root_selector.c)
+    target_include_directories(root_selector_c PRIVATE include)
+    target_compile_features(root_selector_c PRIVATE c_std_11)
+    add_test(NAME root_selector_c COMMAND root_selector_c)
+    add_executable(root_selector_cpp tests/root_selector.cpp)
+    target_include_directories(root_selector_cpp PRIVATE include src)
+    target_compile_features(root_selector_cpp PRIVATE cxx_std_23)
+    add_test(NAME root_selector_cpp COMMAND root_selector_cpp)
+endif()
+
+if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(linux_abi_c tests/linux_abi.c)
+    target_link_libraries(linux_abi_c PRIVATE ffssw)
+    target_compile_features(linux_abi_c PRIVATE c_std_11)
+    add_test(NAME linux_abi_c COMMAND linux_abi_c .)
+    add_executable(linux_folder_abi tests/linux_folder_abi.cpp)
+    target_compile_features(linux_folder_abi PRIVATE cxx_std_23)
+    target_link_libraries(linux_folder_abi PRIVATE ffssw)
+    add_test(NAME linux_folder_abi COMMAND linux_folder_abi)
+    set_tests_properties(linux_folder_abi PROPERTIES TIMEOUT 30)
+    add_test(NAME linux_exports COMMAND ${CMAKE_COMMAND}
+        "-DNM=${CMAKE_NM}" "-DLIBRARY=$<TARGET_FILE:ffssw>"
+        "-DMANIFEST=${CMAKE_CURRENT_SOURCE_DIR}/docs/abi-exports.txt"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/linux_exports.cmake")
+    add_executable(linux_query tests/linux_query.cpp src/abi.cpp)
+    target_include_directories(linux_query PRIVATE include)
+    target_link_libraries(linux_query PRIVATE ffssw_core)
+    if(FFSSW_ENABLE_REGEX)
+        target_compile_definitions(linux_query PRIVATE FFSSW_ENABLE_REGEX)
+    endif()
+    add_test(NAME linux_query COMMAND linux_query)
     add_executable(linux_walk tests/linux_walk.cpp)
     target_link_libraries(linux_walk PRIVATE ffssw_linux)
     add_test(NAME linux_walk COMMAND linux_walk "${CMAKE_CURRENT_BINARY_DIR}")
@@ -82,8 +131,7 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME core_smoke COMMAND core_smoke)
 endif()
 
-# Linux initially builds the isolated core. SDK targets and installation are
-# enabled only once the native facade and providers are complete.
+# Windows SDK installation retains its existing target graph.
 if(WIN32)
 enable_language(RC)
 configure_file(cmake/version.rc.in version.rc @ONLY)

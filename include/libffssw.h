@@ -1,7 +1,12 @@
 /** @file libffssw.h
- * @brief The Fastest File System Search in the West. Windows x64 and ARM64, C ABI 1.
+ * @brief The Fastest File System Search in the West. Linux and Windows, C ABI 2.
  *
  * Count string lengths in UTF-16 code units. Omit the terminator from input lengths.
+ * Linux filename inputs and copied results use reversible surrogate escaping:
+ * valid UTF-8 is ordinary UTF-16, and each undecodable byte 80-FF is an isolated
+ * DC80-DCFF unit. Valid surrogate pairs take precedence. Other unpaired units,
+ * embedded NUL and noncanonical escaped aliases are invalid. No normalization
+ * or locale conversion occurs. Backslash is ordinary Linux filename data.
  * You own the buffers you pass in. Use the matching release function for each handle.
  * Exceptions never cross the ABI. Allocation failures map to FFSSW_OUT_OF_MEMORY
  * and unexpected exceptions to FFSSW_INTERNAL_ERROR.
@@ -13,8 +18,10 @@
 #include <stddef.h>
 
 /** @cond */
-#if defined(FFSSW_STATIC) || !defined(_WIN32)
+#if defined(FFSSW_STATIC)
 #define FFSSW_API
+#elif !defined(_WIN32)
+#define FFSSW_API __attribute__((visibility("default")))
 #elif defined(FFSSW_BUILDING_DLL)
 #define FFSSW_API __declspec(dllexport)
 #else
@@ -45,7 +52,39 @@ typedef int32_t ffssw_status;
 #define FFSSW_REBUILD_REQUIRED ((ffssw_status)11) /**< Journal history cannot be replayed. Rebuild the index. */
 #define FFSSW_SHUTDOWN ((ffssw_status)12) /**< Publication has stopped. */
 
-#define FFSSW_ABI_VERSION UINT32_C(1) /**< Version expected by this header. */
+#define FFSSW_ABI_VERSION UINT32_C(2) /**< Version expected by this header. */
+
+/** Explicit live root. Descriptors are borrowed, never transferred. */
+typedef struct ffssw_root {
+    uint32_t kind; /**< One of the FFSSW_ROOT_* constants. */
+    int32_t value; /**< Full directory descriptor or ASCII drive letter. */
+} ffssw_root;
+#define FFSSW_ROOT_DIRECTORY_FD UINT32_C(1) /**< Linux directory descriptor. */
+#define FFSSW_ROOT_DRIVE_LETTER UINT32_C(2) /**< Windows ASCII drive letter. */
+/** @cond */
+#if defined(_MSC_VER) && !defined(__cplusplus)
+#define FFSSW_INLINE __inline
+#else
+#define FFSSW_INLINE inline
+#endif
+/** @endcond */
+/** Construct a Linux root without taking ownership or validating it.
+ * @param[in] fd Full nonnegative directory descriptor, including zero.
+ * @return Tagged root to pass by value to open or restore.
+ */
+static FFSSW_INLINE ffssw_root ffssw_root_directory_fd(int32_t fd) {
+    ffssw_root root = {FFSSW_ROOT_DIRECTORY_FD, fd};
+    return root;
+}
+/** Construct a Windows root without validating it.
+ * @param[in] letter One ASCII drive letter, A-Z or a-z.
+ * @return Tagged root to pass by value to open or restore.
+ */
+static FFSSW_INLINE ffssw_root ffssw_root_drive_letter(int32_t letter) {
+    ffssw_root root = {FFSSW_ROOT_DRIVE_LETTER, letter};
+    return root;
+}
+#undef FFSSW_INLINE
 
 /** @brief Check the loaded DLL against FFSSW_ABI_VERSION.
  *
@@ -98,22 +137,25 @@ typedef struct ffssw_volume_cursor {
     uint64_t journal_id; /**< USN journal instance. */
     int64_t next_usn; /**< Next journal position to read. */
 } ffssw_volume_cursor;
-/** @brief Index the names on a trusted local NTFS volume.
+/** @brief Index a Linux directory tree or a trusted local Windows NTFS volume.
  *
- * You need volume access and an active USN journal. The library never requests elevation or changes the journal.
+ * Windows requires volume access and an active USN journal. The library never requests elevation or changes the journal.
+ * Linux borrows a directory fd and retains a private close-on-exec reference.
+ * Enumeration offsets are independent. Descendant symlinks are not followed.
  * The scanner checks directory listings for hard links. It can miss names if access fails, a parent is missing or a reparse point blocks traversal.
  * Call ffssw_refresh() after the initial scan to pick up changes that happened during it.
  * @warning Volume metadata can reveal otherwise hidden names. Keep the index private.
  *
- * @param[in] drive One local ASCII drive letter, e.g. 'D'.
+ * @param[in] root Explicit directory fd on Linux or ASCII drive letter on Windows.
+ * A platform mismatch or invalid value returns FFSSW_INVALID_ARGUMENT.
  * @param[in] cancel Optional polling callback or NULL.
  * @param[in] context User data passed to cancel.
  * @param[out] out Owned index on success or partial success, otherwise NULL.
  * @param[out] skipped Count of omitted entries, subtrees or incomplete listings.
- * @param[out] cursor Journal position captured before ingestion.
+ * @param[out] cursor Windows journal position captured before ingestion; zero on Linux.
  * @return FFSSW_OK or FFSSW_PARTIAL with an index, otherwise an error code.
  */
-FFSSW_API ffssw_status ffssw_open_volume(uint16_t drive,
+FFSSW_API ffssw_status ffssw_open_volume(ffssw_root root,
     ffssw_scan_cancel cancel, void *context, ffssw_index **out,
     uint64_t *skipped, ffssw_volume_cursor *cursor);
 #define FFSSW_GENERATION_STATIC UINT32_C(0) /**< Fixed folder snapshot. */
@@ -217,7 +259,7 @@ FFSSW_API ffssw_status ffssw_checkpoint(const ffssw_index *index, const uint16_t
  * Missing, corrupt, incompatible or stale checkpoints trigger a fresh inventory.
  * The file and working storage must fit in 512 MiB together. Check the skipped count with ffssw_get_generation().
  *
- * @param[in] drive One local ASCII drive letter, e.g. 'D'.
+ * @param[in] root Explicit caller-selected root, as for ffssw_open_volume().
  * @param[in] path Absolute local checkpoint filename without embedded NUL.
  * @param[in] path_units UTF-16 length excluding NUL.
  * @param[in] cancel Optional polling callback or NULL.
@@ -226,21 +268,28 @@ FFSSW_API ffssw_status ffssw_checkpoint(const ffssw_index *index, const uint16_t
  * @param[out] rebuilt On success, 1 for a fresh inventory and 0 for checkpoint replay.
  * @return FFSSW_OK or FFSSW_PARTIAL with an index, otherwise an error code.
  */
-FFSSW_API ffssw_status ffssw_restore_volume(uint16_t drive, const uint16_t *path, size_t path_units,
+FFSSW_API ffssw_status ffssw_restore_volume(ffssw_root root, const uint16_t *path, size_t path_units,
     ffssw_scan_cancel cancel, void *context, ffssw_index **out, uint32_t *rebuilt);
 /** @} */
 
 /** @defgroup folder Folder scanning
  * @{
  */
-/** @brief Scan a local folder and its descendants using your Windows permissions.
+/** @brief Scan a local folder and its descendants using your permissions.
  *
- * The scan runs on the calling thread. It rejects a reparse point at the root and lists nested reparse points without following them.
+ * The scan runs on the calling thread and returns a static snapshot without a
+ * retained live source. Refresh, rebuild and shutdown are unsupported for it.
+ * Windows rejects a reparse point at the root and lists nested reparse points
+ * without following them. Linux rejects symlinks in every root component and
+ * lists descendant symlinks as leaves without following them.
  * Moving or replacing files during a scan can change the results. Cancelling the scan returns no index.
  * @note FFSSW_PARTIAL still transfers ownership. Release the index even if you reject incomplete results.
  *
- * @param[in] root Absolute local drive directory without embedded NUL.
- * @param[in] root_units UTF-16 length excluding NUL, below 32767.
+ * @param[in] root Windows: absolute local drive directory. Linux: absolute or
+ * relative path, resolved from the caller's current directory without changing
+ * it; reversible filename encoding as described above. No embedded NUL.
+ * @param[in] root_units UTF-16 length excluding NUL. Windows requires below 32767;
+ * Linux accepts longer paths subject to allocation and filesystem limits.
  * @param[in] cancel Optional polling callback or NULL.
  * @param[in] context User data passed to cancel.
  * @param[out] out Owned index on success or partial success, otherwise NULL.
@@ -260,7 +309,10 @@ FFSSW_API ffssw_status ffssw_open_folder(const uint16_t *root,
 
 /** @brief Start a search on the current snapshot and copy the search term.
  *
- * The query searches names without Unicode normalization. Case-insensitive searches compare fixed-length UTF-16 substrings using Windows ordinal rules.
+ * The query searches names without Unicode normalization. Case-insensitive
+ * searches compare fixed-length UTF-16 substrings using Windows ordinal rules
+ * on Windows and ASCII-only folding on Linux. Linux terms use the canonical
+ * reversible filename encoding, including isolated byte escapes.
  * Results sort by raw unsigned UTF-16 basename, then ID. You may release the index after creation.
  *
  * @param[in] index A folder or volume index.
@@ -310,10 +362,13 @@ typedef struct ffssw_query_options {
  * kinds qualify. The synthetic root never qualifies. The final extension is the
  * part of the basename after its last dot. A lone leading dot and a trailing
  * dot yield no extension. The filter also applies to directory and unknown
- * basenames. Extension input cannot contain a dot, slash, backslash or NUL.
+ * basenames. Extension input cannot contain a dot, slash or NUL. Windows also
+ * rejects backslash. Linux accepts it as data and requires canonical reversible
+ * filename encoding in extensions and terms, including patterns.
  *
  * With FFSSW_QUERY_FULL_PATH each term is matched against the path returned by
- * ffssw_path_copy(), with backslashes and without a drive or root prefix.
+ * ffssw_path_copy(), with Windows backslashes or Linux slashes and without a
+ * drive or root prefix.
  * The case mode applies to term and extension comparison. An empty term list
  * imposes no text constraint in either combination mode. An empty literal term
  * matches every target, so it always satisfies an OR group. Repeated terms do not
@@ -321,7 +376,8 @@ typedef struct ffssw_query_options {
  *
  * With FFSSW_QUERY_WILDCARD, each term matches the entire target. `*` matches
  * zero or more UTF-16 code units and `?` matches one. Neither crosses a path
- * separator. In path mode `\` and `/` both match the path separator. A
+ * separator. Windows path mode accepts both `\` and `/` as separators;
+ * Linux recognizes only `/`, leaving backslash as data. A
  * backtick escapes `*`, `?` or another backtick. An empty pattern matches
  * only empty text. The case mode applies to single code units in patterns.
  * Invalid escapes, embedded NUL and lengths over FFSSW_QUERY_MAX_PATTERN_UNITS
@@ -371,9 +427,11 @@ FFSSW_API ffssw_status ffssw_query_next(ffssw_query *query,
  * @param[in] query Query or NULL.
  */
 FFSSW_API void ffssw_query_cancel(ffssw_query *query);
-/** @brief Measure or copy a relative path with backslash separators.
+/** @brief Measure or copy a relative path with platform separators.
  *
  * If the buffer is too small, the library leaves it untouched. Retry with the reported capacity.
+ * Separators are backslashes on Windows and slashes on Linux. Linux results
+ * retain the reversible byte escapes described in this header.
  *
  * @param[in] query Query that supplied the ID.
  * @param[in] id Snapshot-local ID. Root ID zero yields an empty path.
