@@ -18,6 +18,43 @@ ffssw_status boundary(Operation operation) noexcept {
         return FFSSW_INTERNAL_ERROR;
     }
 }
+
+ffssw_status next_filtered(ffssw_query &query, std::span<ffssw_entry_id> ids,
+                           size_t &written) {
+    auto &options = *query.structured;
+    const auto &snapshot = *query.snapshot;
+    const auto order = snapshot.ordered_ids();
+    size_t count = 0;
+    size_t position = query.position;
+    while (position < order.size() && count < ids.size()) {
+        if (query.cancelled.load(std::memory_order_relaxed))
+            return FFSSW_CANCELLED;
+        const auto id = order[position++];
+        auto text = snapshot.name(id);
+        auto match = options.entry.matches(snapshot.entries()[id].kind, text);
+        if (!match)
+            return FFSSW_INTERNAL_ERROR;
+        if (*match) {
+            if (options.full_path && !options.terms.empty()) {
+                const auto path = ffssw::render_windows_path(snapshot, id, options.scratch);
+                if (!path)
+                    return FFSSW_INTERNAL_ERROR;
+                text = *path;
+            }
+            match = ffssw::match_terms(std::span<const ffssw::LiteralMatcher>(options.terms),
+                                       options.any_term, text);
+            if (!match)
+                return FFSSW_INTERNAL_ERROR;
+            if (*match)
+                ids[count++] = id;
+        }
+    }
+    if (query.cancelled.load(std::memory_order_relaxed))
+        return FFSSW_CANCELLED;
+    query.position = position;
+    written = count;
+    return FFSSW_OK;
+}
 } // namespace
 
 extern "C" ffssw_status ffssw_get_abi_version(uint32_t *out) {
@@ -66,6 +103,77 @@ extern "C" ffssw_status ffssw_query_create(const ffssw_index *index,
     });
 }
 
+extern "C" ffssw_status ffssw_query_create_ex(const ffssw_index *index,
+                                              const ffssw_query_options *options,
+                                              ffssw_query **out) {
+    static_assert(sizeof(ffssw_query_options) == FFSSW_QUERY_OPTIONS_V1_SIZE);
+    if (out)
+        *out = nullptr;
+    if (!index || !options || !out)
+        return FFSSW_INVALID_ARGUMENT;
+    uint32_t size;
+    std::memcpy(&size, options, sizeof(size));
+    if (size < FFSSW_QUERY_OPTIONS_V1_SIZE)
+        return FFSSW_INVALID_ARGUMENT;
+    ffssw_query_options input;
+    std::memcpy(&input, options, sizeof(input));
+    constexpr auto kinds = FFSSW_QUERY_FILES_ONLY | FFSSW_QUERY_DIRECTORIES_ONLY;
+    constexpr auto flags = kinds | FFSSW_QUERY_FULL_PATH;
+    if (input.reserved || (input.flags & ~flags) || (input.flags & kinds) == kinds ||
+        input.mode > FFSSW_MATCH_IGNORE_CASE || input.combination > FFSSW_QUERY_OR ||
+        input.term_count > FFSSW_QUERY_MAX_TERMS || (!input.terms && input.term_count) ||
+        (!input.extension && input.extension_units) ||
+        input.extension_units > ffssw::WindowsOrdinalCase::max_units)
+        return FFSSW_INVALID_ARGUMENT;
+
+    const std::span terms(input.terms, input.term_count);
+    for (const auto &term : terms) {
+        if ((!term.text && term.units) || term.units > FFSSW_QUERY_MAX_TERM_UNITS)
+            return FFSSW_INVALID_ARGUMENT;
+    }
+    if (!input.flags && !input.extension_units && terms.size() <= 1) {
+        const auto term = terms.empty() ? ffssw_query_term{} : terms.front();
+        return ffssw_query_create(index, term.text, term.units, input.mode, out);
+    }
+
+    return boundary([&]() -> ffssw_status {
+        std::u16string extension;
+        extension.reserve(input.extension_units);
+        for (size_t i = 0; i < input.extension_units; ++i) {
+            const auto unit = static_cast<char16_t>(input.extension[i]);
+            if (unit == u'.' || unit == u'/' || unit == u'\\' || unit == u'\0')
+                return FFSSW_INVALID_ARGUMENT;
+            extension.push_back(unit);
+        }
+        std::optional<ffssw::EntryKind> kind;
+        if (input.flags & FFSSW_QUERY_FILES_ONLY)
+            kind = ffssw::EntryKind::file;
+        if (input.flags & FFSSW_QUERY_DIRECTORIES_ONLY)
+            kind = ffssw::EntryKind::directory;
+        const auto mode = input.mode == FFSSW_MATCH_EXACT ? ffssw::MatchMode::exact
+            : ffssw::MatchMode::ordinal_ignore_case;
+        std::vector<ffssw::LiteralMatcher> matchers;
+        matchers.reserve(terms.size());
+        for (const auto &term : terms) {
+            std::u16string text;
+            text.reserve(term.units);
+            for (size_t i = 0; i < term.units; ++i)
+                text.push_back(static_cast<char16_t>(term.text[i]));
+            auto matcher = ffssw::LiteralMatcher::create(std::move(text), mode);
+            if (!matcher)
+                return FFSSW_INVALID_ARGUMENT;
+            matchers.push_back(std::move(*matcher));
+        }
+        auto structured = std::make_unique<StructuredQuery>(StructuredQuery{
+            {kind, std::move(extension), mode}, bool(input.flags & FFSSW_QUERY_FULL_PATH),
+            input.combination == FFSSW_QUERY_OR, std::move(matchers), {}});
+        const auto status = ffssw_query_create(index, nullptr, 0, input.mode, out);
+        if (status == FFSSW_OK)
+            (*out)->structured = std::move(structured);
+        return status;
+    });
+}
+
 extern "C" ffssw_status ffssw_query_next(ffssw_query *query,
                                                  ffssw_entry_id *ids,
                                                  size_t capacity,
@@ -74,6 +182,8 @@ extern "C" ffssw_status ffssw_query_next(ffssw_query *query,
         *written = 0;
     if (!query || !ids || !capacity || !written)
         return FFSSW_INVALID_ARGUMENT;
+    if (query->structured)
+        return boundary([&] { return next_filtered(*query, {ids, capacity}, *written); });
     return boundary([&]() -> ffssw_status {
         const auto order = query->snapshot->ordered_ids();
         size_t count = 0;

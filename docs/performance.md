@@ -142,6 +142,17 @@ Fresh 1,000-file ingestion took 39.9917 / 36.3683 ms wall and 31.250 / 46.875 ms
 CPU with exact name parity and zero skips. No live NTFS journal, incremental
 update, persistence, or 10M cost is measured by this baseline.
 
+## Legacy literal queries with extended query support
+
+The [paired measurements and replay script](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/query-literal.zip)
+cover the public literal cursor before and after the addition of filters and
+term composition. All four Windows x64 Release comparisons on 100,000
+synthetic entries agreed on ordered IDs and result counts. The first
+filter-only comparison flagged two cold Unicode metrics, which did not
+recur in the ten-block repeat. The final ten- and twenty-block comparisons
+stayed within the paired regression thresholds. Timing variation limits
+what these measurements can establish about latency.
+
 ## How to replay an archived experiment
 
 Download the linked ZIP for the experiment or use the copy from `main`.

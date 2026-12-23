@@ -169,6 +169,25 @@ int main() {
     CHECK(abi_path[0] == 0x4e2d && abi_path[1] == 0xd83d && abi_path[2] == 0xde00
         && abi_path[3] == u'\\' && abi_path[4] == 0x00e9 && abi_path.back() == 0);
     ffssw_query_release(query);
-    std::cout << "cursor: pages, lifetime, paths, cancellation and " << 1
+    CatalogBuilder retry_builder;
+    CHECK(retry_builder.add(0, {}, u"a") == 1);
+    CHECK(retry_builder.add(1, {}, std::u16string(256, u'z')) == 2);
+    auto retry_snapshot = std::move(retry_builder).freeze();
+    CHECK(retry_snapshot && retry_snapshot->ordered_ids().size() == 2 &&
+          retry_snapshot->ordered_ids().front() == 1);
+    const ffssw_index retry_index(std::make_shared<const Snapshot>(std::move(*retry_snapshot)));
+    const uint16_t prefix[] = {u'a'};
+    const ffssw_query_term path_term{prefix, std::size(prefix)};
+    const ffssw_query_options options{FFSSW_QUERY_OPTIONS_V1_SIZE, FFSSW_QUERY_FULL_PATH,
+        FFSSW_MATCH_EXACT, 0, &path_term, 1, FFSSW_QUERY_AND};
+    CHECK(ffssw_query_create_ex(&retry_index, &options, &query) == FFSSW_OK);
+    allocation_budget = 0;
+    status = ffssw_query_next(query, ids, std::size(ids), &written);
+    allocation_budget = -1;
+    CHECK(status == FFSSW_OUT_OF_MEMORY && !written);
+    CHECK(ffssw_query_next(query, ids, std::size(ids), &written) == FFSSW_OK);
+    CHECK(written == 2 && ids[0] == 1 && ids[1] == 2);
+    ffssw_query_release(query);
+    std::cout << "cursor: pages, lifetime, paths, cancellation and " << 2
               << " allocation failures passed\n";
 }
