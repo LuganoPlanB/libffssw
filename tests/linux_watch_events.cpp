@@ -40,6 +40,10 @@ int main(int argc, char** argv) {
         CHECK(decoder.parse(record(10,mask,7)));
     CHECK(decoder.parse(record(11,IN_MOVED_TO,7)));
     auto hints = decoder.take(); CHECK(hints && hints->dirty == (std::set<WatchDirectory>{a,b}));
+    CHECK(hints->classified && hints->directory_children.empty());
+    CHECK(decoder.parse(record(11,IN_CREATE | IN_ISDIR)));
+    auto directory_hint = decoder.take();
+    CHECK(directory_hint && directory_hint->classified && directory_hint->directory_children == (std::set<WatchDirectory>{b}));
     CHECK(decoder.parse(record(11,IN_MOVED_TO,123)));
     CHECK(decoder.take()->dirty.contains(b));
     CHECK(decoder.parse(record(10,IN_MOVED_FROM,456)));

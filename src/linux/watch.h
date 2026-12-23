@@ -12,6 +12,8 @@ struct WatchDirectory {
 struct WatchHints {
     std::set<WatchDirectory> dirty;
     bool reconcile{};
+    std::set<WatchDirectory> directory_children;
+    bool classified{}; // false: dirty parents may replace directory children
 };
 // Kernel read boundaries contain whole records. A short or invalid record is a
 // continuity gap. Names are hints only: consumers must re-enumerate listings.
@@ -55,6 +57,7 @@ struct WatchStart {
     std::size_t attempts{};
     std::uint64_t epoch{}; // zero denotes reconciliation without a stream
 };
+class DeltaTree;
 class WatchSession {
 public:
     explicit WatchSession(std::unique_ptr<WatchEvents> events = native_watch_events(),
@@ -63,9 +66,10 @@ public:
     // Root is borrowed for this call. TreeSource obtains an independent offset.
     // Successful covered scans retain the active event source in this session.
     std::expected<WatchStart, ffssw_status> scan(int root, ScanCancellation = {},
-        WalkOptions = {}, std::size_t max_attempts = 4);
+        WalkOptions = {}, std::size_t max_attempts = 4, DeltaTree* = nullptr);
     // Collection only: L9 owns retention until transactional publication.
     std::expected<WatchHints, ffssw_status> observe(std::uint64_t epoch);
+    bool add_directory(int fd) { return active_ && events_->add(fd); }
 private:
     std::unique_ptr<WatchEvents> events_;
     WatchTopology topology_reader_;
