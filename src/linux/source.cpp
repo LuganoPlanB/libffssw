@@ -36,6 +36,7 @@ std::expected<SourceSnapshot, ffssw_status> TreeSource::scan(ScanCancellation ca
         if (root_.find('\0') != std::string::npos) return std::unexpected(FFSSW_INVALID_ARGUMENT);
         auto scan_scope = allocate_scan_scope();
         if (!scan_scope) return std::unexpected(scan_scope.error());
+        if(options_.catalogue) options_.catalogue();
         CatalogBuilder builder;
         // Intern exact device/subvolume tuples, without lossy packing. Unknown
         // Btrfs roots get directory-local namespaces rather than aliasing.

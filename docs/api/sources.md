@@ -2,6 +2,64 @@
 
 ## Linux tree sources
 
+Linux live checkpoints explicitly save a fresh published snapshot, its root
+binding and skipped coverage together. Capture holds the publication mutex;
+encoding and all file I/O run after release. Static sources return UNSUPPORTED;
+stale, rebuild-required and shutdown generations return STALE. Unverifiable
+root identity disables recovery capability. Oversize returns INVALID_ARGUMENT,
+unsafe storage returns ACCESS_DENIED, and other save failures (including
+post-rename uncertain durability) return IO_ERROR. Queries retain their pinned
+generation throughout a save and concurrent publication.
+
+Restore pins the caller-selected root before invoking cancellation callbacks.
+It establishes a new watch stream and reads every accessible directory listing,
+matching cached parent/name occurrences, kinds, inode numbers and exact device,
+filesystem, subvolume and mount identity evidence. Timestamps and old event
+counters cannot establish freshness. Quiet-watch startup retries edits observed
+during validation; lost coverage requires another complete validation. Without
+watches, one complete traversal supplies the same best-effort namespace check.
+This does not make the traversal atomic with concurrent filesystem changes.
+
+Verified reuse returns `rebuilt=0` and retains the decoded catalogue without
+building another arena or query ordering. Shared codec decoding itself
+constructs the snapshot and sorts its query order. Validation then sorts
+occurrence IDs for parent/name lookup and costs a complete directory traversal. The first refresh
+also reconciles completely to seed the incremental listing cache. Missing,
+corrupt, oversized, foreign, changed, partial or unverifiable checkpoints take
+a fresh scan and return `rebuilt=1` on success; unsafe storage always fails with
+ACCESS_DENIED. Cancellation leaves no output index. Successful partial scans
+return PARTIAL with owned output and their skipped coverage.
+
+The Linux-private token schema 2 supplements its 72-byte root prefix with at
+most 83 exact namespace rows within the shared 4096-byte token bound. Unknown,
+conflicting or excessive namespace evidence emits a bounded cold-only marker,
+preserving explicit saving and subsequent cold recovery. Schema 1 root-only
+files are structurally readable but cannot provide warm reuse. Shared codec
+version 3 and Windows checkpoint bytes are unchanged. Namespace ordinals alone
+never prove durable identity, and transient source/watch receipts are not saved.
+
+`linux_restart` executes a C ABI client in fresh processes with newly opened
+root descriptors. It checks unchanged and offline-mutated trees, post-restore
+refresh/rebuild against clean static scans, renamed roots, foreign and missing
+checkpoints, forced no-watch recovery, and a writer killed at regular-file
+fsync before replacement. The last case confirms complete old bytes survive
+process interruption; it does not simulate power loss. All 20 public operations
+are exercised, and `linux_exports` compares the library with the frozen manifest.
+
+Restart diagnostics live only in dedicated test binaries. Interposed directory
+enumeration/watch calls report actual listing work and verify the forced
+fallback was reached. A self-checked replacement of C++ allocation operators
+records peak requested live bytes allocated during the API call against the 512 MiB codec
+budget. It covers scalar, array, aligned and nothrow new/delete; C allocations,
+allocator bookkeeping, kernel memory and process RSS are excluded. Results are
+fixture measurements, not a proof of a universal process-memory ceiling.
+
+A checkpoint stored inside the selected tree is an ordinary namespace edit.
+Its temporary sibling and final replacement can queue watch hints; a subsequent
+refresh includes the file. The saved generation need not contain that newly
+created file, so recovery must validate the namespace and cannot infer freshness
+from successful saving. No implicit cache path or background writer exists.
+
 The private Linux checkpoint reader accepts absolute reversible UTF-16 paths.
 It rejects empty/dot components and follows no caller-supplied symlinks. Each
 ancestor is pinned with a descriptor and must be owned by root or the effective
@@ -22,7 +80,7 @@ by the checkpoint size limit and reject observed truncation/growth or mutation.
 This detects ordinary concurrent changes, not malicious same-user writes or
 an atomic filesystem view. The openat2 path and component fallback have native
 fixtures, including a build with openat2 definitions disabled. The reader is
-internal; public checkpoint/restore integration follows separately.
+internal; public checkpoint and restore use this same storage policy.
 
 The private writer uses the shared `FileIo` write loop with Linux operations.
 It creates an O_EXCL sibling with 128 bits from `getrandom`, close-on-exec and
@@ -94,8 +152,9 @@ coverage is unavailable it performs complete visible-tree reconciliation.
 Rebuild always scans the complete tree. Opaque process-local
 tokens contain a source identity, a lifetime epoch and a unique candidate
 revision; they are installed only by successful core publication. Foreign
-source/epoch tokens require rebuild. Resume is disabled: these tokens provide
-no recovery continuity after restart. Each successful refresh can advance the
+source/epoch tokens require rebuild. These tokens provide no recovery
+continuity after restart; checkpoint capability instead requires a verifiable
+persistent root binding and subsequent namespace validation. Each successful refresh can advance the
 generation even if names have not changed. Failed or cancelled candidates leave
 the installed snapshot, token and skipped count intact, and mark freshness
 according to the shared publication rules. A successful partial scan installs

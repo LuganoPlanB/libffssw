@@ -3,6 +3,8 @@
 #include "core/handles.h"
 #include "root.h"
 #include "cache/boundary.h"
+#include "checkpoint.h"
+#include "watch_source.h"
 
 namespace {
 using ffssw::cache::boundary;
@@ -54,7 +56,7 @@ extern "C" ffssw_status ffssw_open_volume(ffssw_root root, ffssw_scan_cancel can
     });
 }
 extern "C" ffssw_status ffssw_restore_volume(ffssw_root root, const uint16_t *input,
-    size_t units, ffssw_scan_cancel, void *, ffssw_index **out, uint32_t *rebuilt) {
+    size_t units, ffssw_scan_cancel cancel, void *context, ffssw_index **out, uint32_t *rebuilt) {
     if (out) *out = nullptr;
     if (rebuilt) *rebuilt = 0;
     if (!out || !rebuilt || !ffssw::valid_root(root, FFSSW_ROOT_DIRECTORY_FD))
@@ -62,7 +64,15 @@ extern "C" ffssw_status ffssw_restore_volume(ffssw_root root, const uint16_t *in
     return boundary([&]() -> ffssw_status {
         auto name = path(input, units);
         if (!name || name->front() != '/') return FFSSW_INVALID_ARGUMENT;
-        return FFSSW_UNSUPPORTED;
+        std::u16string target;
+        target.reserve(units);
+        for (size_t i=0;i<units;++i) target.push_back(char16_t(input[i]));
+        auto restored=ffssw::linux_fs::restore_live_index(root.value,target,{cancel,context});
+        if(!restored) return restored.error();
+        const auto skipped=restored->index->generation.skipped;
+        *rebuilt=restored->rebuilt;
+        *out=restored->index.release();
+        return skipped ? FFSSW_PARTIAL : FFSSW_OK;
     });
 }
 extern "C" ffssw_status ffssw_checkpoint(const ffssw_index *index,
@@ -71,6 +81,10 @@ extern "C" ffssw_status ffssw_checkpoint(const ffssw_index *index,
     return boundary([&]() -> ffssw_status {
         auto name = path(input, units);
         if (!name || name->front() != '/') return FFSSW_INVALID_ARGUMENT;
-        return FFSSW_UNSUPPORTED;
+        // path() has already validated reversible spelling and absolute form.
+        std::u16string target;
+        target.reserve(units);
+        for (size_t i = 0; i < units; ++i) target.push_back(char16_t(input[i]));
+        return ffssw::linux_fs::save_checkpoint(*index, target);
     });
 }

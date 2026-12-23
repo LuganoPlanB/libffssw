@@ -9,6 +9,7 @@ class DeltaTree {
 public:
     std::expected<SourceSnapshot, ffssw_status> reconcile(int root,
         const WatchHints&, ScanCancellation = {}, WalkOptions = {});
+    std::vector<std::byte> checkpoint_namespaces() const;
 private:
     friend struct DeltaTreeTestAccess; // deterministic metadata-collision regression
     struct Record {

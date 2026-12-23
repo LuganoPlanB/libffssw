@@ -52,7 +52,7 @@ int main(int argc,char**argv){
     WalkOptions options;options.directory=[&](int,const auto&,bool){if(fail_alloc)throw std::bad_alloc();};
     auto source=make_watch_source(root,options,std::move(events),[]()->std::expected<std::string,ffssw_status>{return "stable";},[&]{if(fail_stage){fail_stage=false;failed_stage=true;throw std::bad_alloc();}});CHECK(source);
     auto initial=(*source)->scan({});CHECK(initial);
-    std::array<uint64_t,3> initial_receipt{};CHECK(initial->token.size()==sizeof(initial_receipt));
+    std::array<uint64_t,3> initial_receipt{};CHECK(initial->token.size()>=sizeof(initial_receipt));
     std::memcpy(initial_receipt.data(),initial->token.data(),sizeof(initial_receipt));
     CHECK(initial_receipt[0] && initial_receipt[1] && initial_receipt[0]!=initial_receipt[1]);
     auto index=std::make_unique<ffssw_index>(initial->snapshot);
