@@ -11,10 +11,13 @@ target_sources(abi_client PRIVATE floor.c)
 # Give the loader every original export except one name. The client must
 # reject this DLL before it calls any entry point.
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/floor_exports.inc" declarations)
+set(seen_names)
 set(exports "EXPORTS\n")
 foreach(decl IN LISTS declarations)
     if(decl MATCHES "^ABI_FUNCTION\\((ffssw_[a-z_]+)," AND
-       NOT CMAKE_MATCH_1 STREQUAL "ffssw_checkpoint")
+       NOT CMAKE_MATCH_1 STREQUAL "ffssw_checkpoint" AND
+       NOT CMAKE_MATCH_1 IN_LIST seen_names)
+        list(APPEND seen_names "${CMAKE_MATCH_1}")
         string(APPEND exports "    ${CMAKE_MATCH_1}=unexpected_call\n")
     endif()
 endforeach()

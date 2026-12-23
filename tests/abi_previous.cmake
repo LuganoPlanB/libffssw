@@ -36,7 +36,7 @@ file(COPY_FILE "${work}/build/${CONFIG}/abi_client.exe" "${work}/missing/abi_cli
 file(COPY_FILE "${CANDIDATE}" "${work}/candidate/ffssw.dll")
 file(COPY_FILE "${work}/build/${CONFIG}/ffssw.dll" "${work}/missing/ffssw.dll")
 run("${work}/candidate/abi_client.exe" "${work}/candidate/ffssw.dll" "${work}/fixture")
-message(STATUS "v0.2.1 C client passed against the staged candidate DLL")
+message(STATUS "v0.2.1 C client safely rejected the ABI 2 candidate DLL")
 
 execute_process(COMMAND "${work}/missing/abi_client.exe" "${work}/missing/ffssw.dll" "${work}/fixture"
     WORKING_DIRECTORY "${work}" RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)

@@ -1,5 +1,5 @@
 PROJECT_NAME           = libffssw
-PROJECT_NUMBER         = "C ABI 1"
+PROJECT_NUMBER         = "C ABI 2"
 PROJECT_BRIEF          = "The Fastest File System Search in the West"
 PROJECT_LOGO           = docs/api/planb.svg
 OUTPUT_DIRECTORY       = out/docs

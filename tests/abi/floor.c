@@ -2,7 +2,13 @@
 #include <libffssw.h>
 
 #define VALUE(name, value) _Static_assert(name == value, #name)
+#if FFSSW_ABI_VERSION == 2
+VALUE(sizeof(ffssw_root), 8);
+VALUE(offsetof(ffssw_root, kind), 0);
+VALUE(offsetof(ffssw_root, value), 4);
+#else
 VALUE(FFSSW_ABI_VERSION, 1);
+#endif
 VALUE(FFSSW_OK, 0);
 VALUE(FFSSW_INVALID_ARGUMENT, 1);
 VALUE(FFSSW_OUT_OF_MEMORY, 2);

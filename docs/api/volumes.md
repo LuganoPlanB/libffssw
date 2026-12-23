@@ -59,7 +59,14 @@ the previous file intact. Oversized saves return @ref FFSSW_INVALID_ARGUMENT.
 
 ## Restore at startup
 
-Call @ref ffssw_restore_volume with the drive letter and checkpoint path.
+Call @ref ffssw_restore_volume with `ffssw_root_drive_letter('D')` and the
+checkpoint path. ABI 2 requires the same explicit root selector for open and
+restore. Linux uses `ffssw_root_directory_fd(fd)` with a borrowed directory
+descriptor; Windows accepts only ASCII drive letters. Invalid tags, values
+and platform mismatches fail before I/O. Descriptors retain their full integer
+range, including zero and values above 65535. The caller retains ownership;
+the Linux provider acquires its own close-on-exec reference with independent
+enumeration offsets. Neither operation changes the working directory.
 The file uses fixed-width little-endian fields for the format version, lengths,
 name offsets, volume and journal identities, cursor and checksum. The checksum
 can detect corruption but cannot authenticate a file.
