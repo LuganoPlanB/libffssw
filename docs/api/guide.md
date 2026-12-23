@@ -33,6 +33,41 @@ An @ref ffssw_query keeps your place in the results.
 You can reuse the index for another search or release it as soon as you create
 the query. The query keeps its snapshot alive either way.
 
+## Use scoped handles from C++23
+
+Include `<libffssw.hpp>` and link to the same `libffssw::ffssw` target used by
+C clients. The wrapper's move-only index and query release their handles when
+they go out of scope. Finish all calls on a handle before moving or destroying
+its owner. A query keeps its own snapshot alive after the index goes away.
+
+Fallible calls return `std::expected` with the original `ffssw_status` on
+error. An incomplete scan still returns an index. Check `opening().status`
+and `opening().skipped` for coverage. A successful refresh or rebuild reports
+`ffssw::coverage::complete` or `ffssw::coverage::partial`.
+
+To cancel a scan or update, create an `ffssw::update`, pass its token to the
+synchronous call and request a stop from the controlling thread. Allocating the
+stop state can return @ref FFSSW_OUT_OF_MEMORY. A query has its own permanent
+cancellation through `cancel()`. For a live index, `shutdown()` stops updates
+and waits for the current writer. Let all calls finish before releasing the
+index.
+
+Read into a nonempty ID array with `query::next_page()`. Check the expected
+result before inspecting the page. A successful empty page means the query
+is exhausted. The ID view borrows your array. Consume it before the next
+read into that array, and discard the array contents if a read fails.
+
+`query::path()` and `query::name()` use a caller-owned vector of UTF-16 code
+units that grows on demand. They return a view without the terminator.
+Consume the view before reusing or changing the vector, or copy it to keep
+the text. A failure to grow the vector returns @ref FFSSW_OUT_OF_MEMORY.
+
+The installed `share/libffssw/examples` project includes a standalone
+`search_cpp23` example. Configure it with the installed SDK directory as
+`CMAKE_PREFIX_PATH`, build it with C++23, and put the SDK's `bin` directory
+on the runtime path. Run `search_cpp23.exe <absolute folder> <substring>`
+to write matching relative paths as UTF-8.
+
 ## Search with wildcards
 
 Set `FFSSW_QUERY_WILDCARD` in the options passed to @ref ffssw_query_create_ex.
