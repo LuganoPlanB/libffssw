@@ -26,7 +26,7 @@ defines two handles. An @ref ffssw_index holds a snapshot of the names.
 An @ref ffssw_query keeps your place in the results.
 
 1. Call @ref ffssw_open_folder. If it returns @ref FFSSW_PARTIAL, you can still search the index. Tell the user that some names may be missing.
-2. Pass the index and a literal substring to @ref ffssw_query_create. Use @ref FFSSW_MATCH_IGNORE_CASE to ignore case. An empty string matches every entry.
+2. Pass the index and a literal substring to @ref ffssw_query_create. Use @ref FFSSW_MATCH_IGNORE_CASE to ignore case. An empty string matches every entry. Use @ref ffssw_query_create_ex to combine terms with explicit AND or OR, add a kind or final extension filter, or match the root-relative path.
 3. Call @ref ffssw_query_next until it returns @ref FFSSW_OK with zero IDs. Use @ref ffssw_name_copy for basenames or @ref ffssw_path_copy for relative paths.
 4. Finish any calls in progress, then free the handles with @ref ffssw_query_release and @ref ffssw_index_release.
 

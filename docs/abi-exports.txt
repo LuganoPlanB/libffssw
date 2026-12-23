@@ -11,6 +11,7 @@ ffssw_open_volume
 ffssw_path_copy
 ffssw_query_cancel
 ffssw_query_create
+ffssw_query_create_ex
 ffssw_query_next
 ffssw_query_release
 ffssw_rebuild
