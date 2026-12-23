@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.25)
+project(ffssw_linux_example LANGUAGES C)
+find_package(libffssw CONFIG REQUIRED)
+add_executable(ffssw_linux_search search.c)
+target_compile_features(ffssw_linux_search PRIVATE c_std_11)
+target_link_libraries(ffssw_linux_search PRIVATE libffssw::ffssw)

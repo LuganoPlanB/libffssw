@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.25)
+project(ffssw_sdk_consumer LANGUAGES CXX)
+find_package(libffssw CONFIG REQUIRED)
+add_executable(consumer_cpp23 main.cpp)
+target_compile_features(consumer_cpp23 PRIVATE cxx_std_23)
+set_target_properties(consumer_cpp23 PROPERTIES CXX_EXTENSIONS OFF)
+target_link_libraries(consumer_cpp23 PRIVATE libffssw::ffssw)
