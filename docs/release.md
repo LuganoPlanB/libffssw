@@ -254,3 +254,101 @@ of Win32 and a missing DLL.
 ```powershell
 pwsh -NoProfile -File tests/packaging/nuget_consumer.ps1 -MSBuild $msbuild -Feed $feed -SdkArchive $sdkZip -Version $version -SourceCommit $commit -WorkDirectory $nugetTest
 ```
+
+## Rehearse a Windows x64 release
+
+Run the Debug and Release preset suites with
+`-DFFSSW_REQUIRE_LANGUAGE_EXAMPLES=ON` at configure time. The
+`abi_previous` and `abi_upgrade` tests exercise earlier ABI 1 clients.
+The `package_consumer` and `package_manifest` tests check the installed
+SDK, `cli_installed` runs the standalone CLI, and `example_python`,
+`example_rust` and `example_dotnet` compare the language clients with a C
+client of the extracted SDK. Run `python docs/api/build.py` to check the
+documented exports and local links. Run the
+[disposable-volume suite](https://github.com/LuganoPlanB/libffssw/blob/main/docs/ntfs-tests.md)
+separately on an authorized fixture with a working reader. A skipped live
+test leaves its coverage outstanding until that run.
+
+Stage a Release build in a new empty directory. This example uses `0.1.0`
+as a rehearsal version. Pass the approved version when staging a release.
+
+```powershell
+$version = '0.1.0'
+cmake --preset release "-DFFSSW_VERSION=$version" -DFFSSW_REQUIRE_LANGUAGE_EXAMPLES=ON
+if ($LASTEXITCODE) { throw "CMake configure failed ($LASTEXITCODE)" }
+cmake --build --preset release
+if ($LASTEXITCODE) { throw "Release build failed ($LASTEXITCODE)" }
+ctest --preset release --output-on-failure --no-tests=error
+if ($LASTEXITCODE) { throw "Release tests failed ($LASTEXITCODE)" }
+$work = Join-Path (Resolve-Path out) ('release-rehearsal-' + [guid]::NewGuid())
+New-Item -ItemType Directory $work | Out-Null
+$stage = Join-Path $work stage
+cmake --install out/build/release --config Release --prefix "$stage"
+if ($LASTEXITCODE) { throw "SDK install failed ($LASTEXITCODE)" }
+$dll = Get-Item -LiteralPath (Join-Path $stage bin/ffssw.dll)
+if ($dll.VersionInfo.ProductVersion -ne $version) { throw 'DLL version mismatch' }
+$zip = "libffssw-$version-windows-x64.zip"
+Compress-Archive -Path "$stage/*" -DestinationPath (Join-Path $work $zip)
+$hash = (Get-FileHash -LiteralPath (Join-Path $work $zip) -Algorithm SHA256).Hash
+"$hash  $zip`n" | Set-Content -Encoding ascii -NoNewline (Join-Path $work SHA256SUMS.txt)
+```
+
+Compare the ZIP file entries with
+[`tests/package-files.txt`](https://github.com/LuganoPlanB/libffssw/blob/main/tests/package-files.txt)
+after substituting `release` for `@config@`. Compare the extracted DLL's
+exports against
+[`docs/abi-exports.txt`](https://github.com/LuganoPlanB/libffssw/blob/main/docs/abi-exports.txt)
+and its SHA-256 against the staged DLL. From `$work`, run
+`sha256sum --check SHA256SUMS.txt` with GNU coreutils. Repeat in an empty
+directory with a copy of the manifest and verify that the command fails on
+the missing ZIP. Retain the source revision, exact commands, artifact
+hashes and results with the rehearsal record. Production combines the x64
+and ARM64 checksum rows before the same check.
+
+Hosted native x64 CI for the exact release candidate is a separate acceptance
+gate. Production needs an approved main revision and version, repository
+release authority and both architecture assets. If signing is required, use
+the settings in [Activate x64 Authenticode signing](#activate-x64-authenticode-signing). Rehearsals use local staging directories
+and local package sources. Signing with the production identity, tagging,
+publication and official package submissions require their own authorization.
+
+### Move from an earlier ABI 1 SDK
+
+The ABI version stays at 1. This evolution adds `ffssw_get_stats`,
+`ffssw_get_version`, `ffssw_name_copy`, `ffssw_query_create_ex` and
+`ffssw_status_string`. Existing clients can keep calling their current
+entry points. Compile against the current headers and deploy the matching
+DLL before using the additions. Zero-initialize the statistics and query
+options structures, then set their `size` fields to the size of the
+structure before calling the functions. The legacy query still uses literal
+matching. Enable wildcards per query. Regular expressions also need a DLL
+built with `FFSSW_ENABLE_REGEX=ON`, and the engine supports a subset of regex
+syntax. A checkpoint in an older format is rebuilt on restore. Check
+`rebuilt` and the scan's coverage.
+
+The API guide has
+[usage instructions](https://plan-b.foundation/libffssw/) for the
+[C example](https://github.com/LuganoPlanB/libffssw/blob/main/examples/find.c),
+[C++23 SDK consumer](https://github.com/LuganoPlanB/libffssw/blob/main/examples/package/search_cpp23.cpp),
+[CLI](https://github.com/LuganoPlanB/libffssw/tree/main/examples/cli),
+[Python](https://github.com/LuganoPlanB/libffssw/tree/main/examples/python),
+[Rust](https://github.com/LuganoPlanB/libffssw/tree/main/examples/rust)
+and [C#](https://github.com/LuganoPlanB/libffssw/tree/main/examples/dotnet).
+
+### Measured performance
+
+On the synthetic Windows x64 NTFS fixture with 20,000 starting files, warm
+visibility p95 for a one-file edit fell from 28.15 ms with a full rebuild
+to 6.89 ms with journal refresh. At 10,000 edits, it went from 44.11 ms to
+22.53 ms. The example's reusable result buffers reduced allocations from
+390 to four in its 130-result control. A separate 1,600-file run measured
+an 11.0% improvement in full-output median latency. Its full-output p95
+change was within repeat noise.
+
+The compact layout and alternate ingestion path traded memory for slower
+query cases and were rejected. The renderer scratch trials also stayed
+within timing noise. Parallel scans, typing reuse, the AVX2 filter and
+trigram indexing remain experiments. The
+[performance guide](https://github.com/LuganoPlanB/libffssw/blob/main/docs/performance.md)
+gives the workloads, measured limits, raw results and replay commands.
+These timings describe particular workloads on one machine.

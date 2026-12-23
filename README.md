@@ -11,7 +11,7 @@ Each ZIP contains `bin/ffssw.dll`. Install the Microsoft Visual C++ v14 runtime
 for your architecture.
 
 - [Run your first search](https://plan-b.foundation/libffssw/) or [read the C example](https://github.com/LuganoPlanB/libffssw/blob/main/examples/find.c).
-- [Build from source and link the DLL](https://github.com/LuganoPlanB/libffssw/blob/main/docs/release.md).
+- [Build from source, link the SDK or rehearse a release](https://github.com/LuganoPlanB/libffssw/blob/main/docs/release.md).
 - [Run the NTFS tests](https://github.com/LuganoPlanB/libffssw/blob/main/docs/ntfs-tests.md).
 - [See the benchmarks](https://github.com/LuganoPlanB/libffssw/blob/main/docs/performance.md).
 
