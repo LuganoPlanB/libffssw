@@ -157,7 +157,7 @@ struct open_info {
     ffssw_volume_cursor cursor;
 };
 
-/** One folder or NTFS index.
+/** One static folder, live Linux tree or Windows NTFS index.
  *
  * Scans and updates are synchronous. For a live index, call shutdown() to
  * stop publication and wait for its current writer. Let all calls finish
