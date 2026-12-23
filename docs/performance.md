@@ -578,3 +578,157 @@ baseline differences divided by their midpoints. An optimization passes when
 its primary metric improves by more than that metric's repeat noise and each
 key metric stays within the larger of 5% or its repeat noise. Any result drift
 rejects the experiment. Keep the summary and raw samples for either outcome.
+
+## Catalogue layout experiment
+
+The experiment split each snapshot entry into a 16-byte aligned row for the
+name offset, length, kind and parent, plus a separate identity table. The
+identity table stores the full 64-bit low word when every searchable entry
+shares the same scope and high word. Mixed catalogues keep the full identity
+per entry. The synthetic root has its own identity, and parent IDs and
+checked name offsets keep their existing ranges. The builder still creates
+full entries and releases them after the split arrays are populated.
+
+The measurements compare the retained layout and the split layout at 100,000,
+1 million and 10 million synthetic entries. Both binaries include the same
+measurement changes. Logical bytes count the snapshot object, live table
+elements, arena units with the terminator and ordered IDs. Capacity bytes
+count reserved table, arena and ordered-ID storage instead. The small-string
+inline allowance is included in both counts. Private bytes report process
+commit, including memory outside the snapshot.
+
+The table shows role medians for the absent query class. The acceptance gate
+uses paired changes across all seven classes.
+
+| Entries | Logical bytes per entry | Reserved snapshot MiB | Ingestion peak private MiB | Steady private MiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 75.53 → 59.53 | 9.15 → 6.44 | 13.73 → 13.52 | 10.78 → 8.03 |
+| 1,000,000 | 75.53 → 59.53 | 86.76 → 69.65 | 113.40 → 113.99 | 91.77 → 74.62 |
+| 10,000,000 | 75.53 → 59.53 | 1,004.29 → 593.17 | 1,290.27 → 1,290.86 | 1,045.43 → 634.71 |
+
+The existing layout stays in production. For the case-insensitive query,
+warm first-page latency exceeded the paired limit at 100,000 entries at p95
+and at 10 million entries at p50. The 1 million-entry runs passed the gate.
+The JSON summary records the query distributions, repeat noise, ordered
+result digests and negative controls. The ZIP contains the two source patches.
+[Windows x64 layout results](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/compact-layout-windows-x64.json)
+
+Reproduce the two builds from the measured revision in separate worktrees.
+The first patch adds accounting. The second includes that accounting and
+implements the split. [Archived layout patches](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/compact-layout-prototype.zip)
+
+```powershell
+$revision = '012d1d9e50f5b1577ad4d1f2bf222a010bc41c43'
+$measurements = Join-Path $PWD 'out/compact-layout-patches'
+Expand-Archive docs/measurements/compact-layout-prototype.zip $measurements -Force
+$flags = '/D NDEBUG /GL /MD /O2 /Ob2 /std:c++latest /LTCG:incremental /OPT:ICF /OPT:REF'
+foreach ($variant in 'accounting', 'experiment') {
+    $worktree = "out/compact-layout-$variant"
+    git worktree add --detach $worktree $revision
+    Push-Location $worktree
+    git apply (Join-Path $measurements "compact-layout-$variant.patch")
+    cmake --preset release
+    cmake --build --preset release --target ffssw_measure
+    Pop-Location
+}
+$baseline = 'out/compact-layout-accounting/out/build/release/Release/ffssw_measure.exe'
+$candidate = 'out/compact-layout-experiment/out/build/release/Release/ffssw_measure.exe'
+$runner = 'out/compact-layout-experiment/bench/compare.py'
+foreach ($entries in 100000, 1000000, 10000000) {
+    python $runner --baseline $baseline --candidate $candidate --build-flags $flags `
+        --entries $entries --seed 42 --blocks 5 --samples-per-block 20 `
+        --primary absent/logical_bytes_per_entry --output "out/layout-$entries.json" `
+        --raw "out/layout-$entries-raw.json"
+}
+python $runner --baseline $baseline --candidate $baseline --build-flags $flags `
+    --entries 256 --seed 42 --blocks 5 --samples-per-block 20 --controls `
+    --output out/layout-controls.json --raw out/layout-controls-raw.json
+```
+
+## NTFS ingestion experiment
+
+The experiment tested two changes together. It released inventory records and
+source maps before snapshot validation and ordering, and reused a fixed
+256-entry array for the directory page's borrowed name views. Each append kept
+the existing checked ID and offset ranges. A scan that stops mid-page discards
+its private builder. An exploratory run isolated early release from batching.
+
+The synthetic source uses a real NTFS reconciliation call with generated
+records and pages of up to 16,384 entries. Each scale ran in five
+baseline–candidate–baseline blocks. The build timer begins after the input
+records are prepared. Ingestion peak is the process commit high-water mark
+through return from reconciliation. The steady measurements follow that return
+and precede traversal to check the ordered result digest. The directory
+sampling points help locate the peak within the scan. The table shows role
+medians. The paired gate uses changes within each block.
+
+| Entries | Peak private MiB | Steady private MiB | Build ms |
+| ---: | ---: | ---: | ---: |
+| 100,000 | 48.89 → 46.22 | 11.47 → 11.59 | 127.14 → 127.36 |
+| 1,000,000 | 437.83 → 436.88 | 102.21 → 102.64 | 1,303.11 → 1,330.53 |
+| 10,000,000 | 4,759.13 → 4,758.00 | 1,330.40 → 1,330.34 | 14,786.71 → 15,243.86 |
+
+At 10 million entries the diagnostic counted 42 UTF-16 arena growth
+operations. The arena held 249,992,668 units with capacity for 335,443,537.
+Snapshot validation and the ordered-ID buffer used 10,000,001 and 40,000,000
+bytes. The scan built an object map with 10,000,000 nodes, tracked 10,000,001
+primary references and reused 256 batch slots. At 1 million entries, the
+early-release-only comparison measured peak commit of 437.83 → 437.81 →
+437.84 MiB.
+
+The shared query benchmark also ran with a fresh process for each class and
+arm, five A/B/A blocks, and 100 warm observations per class and arm. Its
+direct-builder workload and journal lifecycle are separate from the adapter
+ingestion fixture.
+
+All ordered query results agreed across arms. At 1 million entries, the first
+query for a repeated basename exceeded the latency limit both for the first 50
+results and for the full traversal. The existing ingestion path stays in
+production.
+
+The JSON archive contains summaries and verification counts. The ZIP contains
+the benchmark source, replay script and experiment patches.
+[Windows x64 ingestion results](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/ingestion-peak-windows-x64.json) · [Archived ingestion experiment](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/ingestion-peak-prototype.zip)
+
+```powershell
+$revision = '012d1d9e50f5b1577ad4d1f2bf222a010bc41c43'
+$archive = Join-Path $PWD 'out/ingestion-peak-archive'
+Expand-Archive docs/measurements/ingestion-peak-prototype.zip $archive -Force
+foreach ($variant in 'baseline', 'early', 'experiment') {
+    $worktree = "out/ingestion-peak-$variant"
+    git worktree add --detach $worktree $revision
+    Push-Location $worktree
+    git apply (Join-Path $archive 'benchmark-cmake.patch')
+    Copy-Item (Join-Path $archive 'ingestion_peak.cpp') bench/ingestion_peak.cpp
+    Copy-Item (Join-Path $archive 'ingestion_fixture.h') tests/support/ingestion_fixture.h
+    if ($variant -ne 'baseline') {
+        git apply (Join-Path $archive "$variant.patch")
+    }
+    cmake --preset release
+    cmake --build --preset release --target ffssw_ingestion_measure ffssw_measure
+    Pop-Location
+}
+$flags = '/D NDEBUG /GL /MD /O2 /Ob2 /std:c++latest /LTCG:incremental /OPT:ICF /OPT:REF'
+$patchDigest = (Get-FileHash (Join-Path $archive 'experiment.patch')).Hash.ToLowerInvariant()
+$release = 'out/build/release/Release'
+$baseline = "out/ingestion-peak-baseline/$release"
+$early = "out/ingestion-peak-early/$release"
+$candidate = "out/ingestion-peak-experiment/$release"
+python (Join-Path $archive 'run_ingestion.py') `
+    --baseline "$baseline/ffssw_ingestion_measure.exe" `
+    --early "$early/ffssw_ingestion_measure.exe" `
+    --candidate "$candidate/ffssw_ingestion_measure.exe" --output-dir out
+foreach ($entries in 100000, 1000000, 10000000) {
+    python bench/compare.py --baseline "$baseline/ffssw_measure.exe" `
+        --candidate "$candidate/ffssw_measure.exe" --build-flags $flags `
+        --baseline-revision $revision --candidate-revision "$revision+$patchDigest" `
+        --entries $entries --seed 42 `
+        --blocks 5 --samples-per-block 20 --output "out/ingestion-query-$entries.json" `
+        --raw "out/ingestion-query-$entries-raw.json"
+}
+```
+
+For the storage diagnostics, run the archived `profile_storage.py` from the
+experiment worktree after collecting paired timings. Rebuild
+`ffssw_ingestion_measure` and run it with each entry count to capture arena
+growth, source map sizes, validation storage and the ordered-ID buffer.
