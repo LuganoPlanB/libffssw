@@ -1,0 +1,15 @@
+@CMAKE_INSTALL_LIBDIR@/libffssw.so
+@CMAKE_INSTALL_LIBDIR@/libffssw.so.2
+@CMAKE_INSTALL_LIBDIR@/libffssw.so.@PROJECT_VERSION@
+@CMAKE_INSTALL_INCLUDEDIR@/libffssw.h
+@CMAKE_INSTALL_INCLUDEDIR@/libffssw.hpp
+@CMAKE_INSTALL_LIBDIR@/cmake/libffssw/libffsswTargets.cmake
+@CMAKE_INSTALL_LIBDIR@/cmake/libffssw/libffsswTargets-@FFSSW_SDK_CONFIG@.cmake
+@CMAKE_INSTALL_LIBDIR@/cmake/libffssw/libffsswConfig.cmake
+@CMAKE_INSTALL_LIBDIR@/cmake/libffssw/libffsswConfigVersion.cmake
+@CMAKE_INSTALL_DATADIR@/libffssw/LICENSE
+@CMAKE_INSTALL_DATADIR@/libffssw/NOTICE
+@CMAKE_INSTALL_DATADIR@/libffssw/abi-exports.txt
+@CMAKE_INSTALL_DATADIR@/libffssw/linux-installed-files.txt
+@CMAKE_INSTALL_DATADIR@/libffssw/examples/linux/CMakeLists.txt
+@CMAKE_INSTALL_DATADIR@/libffssw/examples/linux/search.c
