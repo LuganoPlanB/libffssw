@@ -7,8 +7,10 @@ if(FFSSW_ENABLE_REGEX)
     set_property(SOURCE src/abi.cpp APPEND PROPERTY COMPILE_DEFINITIONS FFSSW_ENABLE_REGEX)
 endif()
 
-if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-    message(FATAL_ERROR "libffssw requires Windows x64 or ARM64 and MSVC")
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR
+   (WIN32 AND NOT MSVC) OR
+   (NOT WIN32 AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+    message(FATAL_ERROR "libffssw requires 64-bit Linux or Windows x64/ARM64 with MSVC")
 endif()
 
 # Probe the selected STL and language mode without capping future toolsets.
@@ -19,28 +21,50 @@ block()
         NO_CACHE OUTPUT_VARIABLE probe_log)
     if(NOT has_cxx23)
         message(FATAL_ERROR "C++23 std::expected and std::span are required. "
-            "Use VS 2022 17.3 or later with updated C++ tools.\n${probe_log}")
+            "Use a compiler and standard library with C++23 support.\n${probe_log}")
     endif()
 endblock()
 
 # Compile the DLL and its static dependencies with cross-module optimization.
 # Use the same settings for the Release tests and benchmark executables.
-set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
-add_compile_options("$<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:/O2>")
+if(WIN32)
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+    add_compile_options("$<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:/O2>")
+endif()
 
 add_library(ffssw_build_probe OBJECT src/build_probe.cpp)
 target_compile_features(ffssw_build_probe PRIVATE cxx_std_23)
 set_target_properties(ffssw_build_probe PROPERTIES CXX_EXTENSIONS OFF)
 
-enable_language(RC)
-configure_file(cmake/version.rc.in version.rc @ONLY)
-add_library(ffssw SHARED "${CMAKE_CURRENT_BINARY_DIR}/version.rc" src/abi.cpp src/info.cpp
-    src/windows/folder.cpp src/windows/ntfs/inventory.cpp $<TARGET_OBJECTS:ffssw_build_probe>)
 add_library(ffssw_core STATIC src/core/catalog.cpp src/core/refresh.cpp)
 target_include_directories(ffssw_core PRIVATE include)
 target_compile_features(ffssw_core PUBLIC cxx_std_23)
 target_include_directories(ffssw_core PUBLIC src)
-set_target_properties(ffssw_core PROPERTIES CXX_EXTENSIONS OFF)
+set_target_properties(ffssw_core PROPERTIES CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
+set_target_properties(ffssw_build_probe PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+include(CTest)
+
+if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(core_boundary tests/core_boundary.cpp)
+    target_link_libraries(core_boundary PRIVATE ffssw_core)
+    add_test(NAME core_boundary COMMAND ${CMAKE_COMMAND}
+        "-DCORE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/src/core"
+        "-DFIXTURE=$<TARGET_FILE:core_boundary>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/core_boundary.cmake")
+    add_executable(core_smoke tests/core_smoke.cpp)
+    target_include_directories(core_smoke PRIVATE include)
+    target_link_libraries(core_smoke PRIVATE ffssw_core)
+    add_test(NAME core_smoke COMMAND core_smoke)
+endif()
+
+# Linux initially builds the isolated core. SDK targets and installation are
+# enabled only once the native facade and providers are complete.
+if(WIN32)
+enable_language(RC)
+configure_file(cmake/version.rc.in version.rc @ONLY)
+add_library(ffssw SHARED "${CMAKE_CURRENT_BINARY_DIR}/version.rc" src/abi.cpp src/info.cpp
+    src/windows/folder.cpp src/windows/ntfs/inventory.cpp $<TARGET_OBJECTS:ffssw_build_probe>)
 add_library(ffssw_windows_names STATIC src/windows/name_policy.cpp)
 target_link_libraries(ffssw_windows_names PUBLIC ffssw_core)
 add_library(ffssw_ntfs STATIC src/windows/ntfs/records.cpp src/windows/ntfs/volume.cpp src/windows/ntfs/journal.cpp src/windows/ntfs/publication.cpp)
@@ -75,7 +99,6 @@ target_include_directories(ffssw_cache PRIVATE include)
 target_sources(ffssw PRIVATE src/cache/api.cpp)
 target_link_libraries(ffssw PRIVATE ffssw_cache)
 
-include(CTest)
 if(BUILD_TESTING AND CMAKE_VS_PLATFORM_NAME STREQUAL "x64")
     add_test(NAME signing_policy COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass
         -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/signing_policy.ps1" -Dll "$<TARGET_FILE:ffssw>")
@@ -497,3 +520,4 @@ if(BUILD_TESTING)
         -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/package_manifest.cmake)
     set_tests_properties(package_manifest PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE)
 endif()
+endif() # WIN32: providers, clients, tests and SDK packaging
