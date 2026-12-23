@@ -20,11 +20,14 @@ struct DirectoryProbe {
     virtual std::expected<std::uint32_t, int> flags(int fd) = 0;
 };
 enum class Filesystem { generic, ext4_family, btrfs };
+enum class Casefold { unknown, disabled, enabled };
 struct DirectoryInfo {
     Filesystem filesystem{Filesystem::generic};
     std::optional<long> filesystem_type;
     std::optional<std::uint64_t> mount_id;
     std::optional<std::uint32_t> inode_flags;
+    // A directory-local hint only; never changes stored names or query policy.
+    Casefold casefold{Casefold::unknown};
     std::uint64_t attributes{}, attributes_mask{};
 };
 DirectoryProbe& native_directory_probe();
