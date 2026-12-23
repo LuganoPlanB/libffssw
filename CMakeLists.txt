@@ -158,6 +158,16 @@ if(BUILD_TESTING)
     target_link_libraries(handle_ownership PRIVATE ffssw_cache)
     add_test(NAME handle_ownership COMMAND handle_ownership)
     set_tests_properties(handle_ownership PROPERTIES TIMEOUT 30)
+    add_executable(cpp_ownership tests/cpp_ownership.cpp)
+    target_compile_features(cpp_ownership PRIVATE cxx_std_23)
+    target_compile_definitions(cpp_ownership PRIVATE FFSSW_STATIC)
+    target_include_directories(cpp_ownership PRIVATE include)
+    add_test(NAME cpp_ownership COMMAND cpp_ownership)
+    add_executable(cpp_iteration tests/cpp_iteration.cpp src/abi.cpp)
+    target_compile_definitions(cpp_iteration PRIVATE FFSSW_STATIC)
+    target_include_directories(cpp_iteration PRIVATE include)
+    target_link_libraries(cpp_iteration PRIVATE ffssw_windows_names)
+    add_test(NAME cpp_iteration COMMAND cpp_iteration)
     add_executable(cache_cleanup tests/cache_cleanup.cpp)
     target_link_libraries(cache_cleanup PRIVATE ffssw_cache)
     add_test(NAME cache_cleanup COMMAND cache_cleanup)
@@ -329,7 +339,7 @@ include(CMakePackageConfigHelpers)
 install(TARGETS ffssw EXPORT libffsswTargets
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
-install(FILES include/libffssw.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(FILES include/libffssw.h include/libffssw.hpp DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(EXPORT libffsswTargets NAMESPACE libffssw::
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/libffssw)
 configure_package_config_file(cmake/libffsswConfig.cmake.in
@@ -341,6 +351,7 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libffsswConfig.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/libffsswConfigVersion.cmake
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/libffssw)
 install(FILES examples/package/CMakeLists.txt examples/package/version.c examples/package/search.cpp
+    examples/package/search_cpp23.cpp
     DESTINATION ${CMAKE_INSTALL_DATADIR}/libffssw/examples)
 install(FILES docs/abi-exports.txt DESTINATION ${CMAKE_INSTALL_DATADIR}/libffssw)
 set(FFSSW_PACKAGE_TEST_ROOT "$ENV{TEMP}" CACHE PATH "Parent for fresh private package test directories")

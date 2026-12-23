@@ -1,5 +1,6 @@
 bin/ffssw.dll
 include/libffssw.h
+include/libffssw.hpp
 lib/cmake/libffssw/libffsswConfig.cmake
 lib/cmake/libffssw/libffsswConfigVersion.cmake
 lib/cmake/libffssw/libffsswTargets-@config@.cmake
@@ -36,6 +37,7 @@ share/libffssw/docs/performance.md
 share/libffssw/docs/release.md
 share/libffssw/examples/CMakeLists.txt
 share/libffssw/examples/search.cpp
+share/libffssw/examples/search_cpp23.cpp
 share/libffssw/examples/version.c
 share/libffssw/LICENSE
 share/libffssw/NOTICE
