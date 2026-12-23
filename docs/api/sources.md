@@ -1,5 +1,39 @@
 # Source contracts {#source_contract}
 
+## Linux internal tree source
+
+The native Linux fixtures exercise a scan-only `TreeSource` feeding the same
+catalogue and immutable snapshots as the other adapters. Public Linux ABI
+integration is separate. Linux names use reversible surrogate escaping for
+undecodable bytes, retain backslash as data and render relative paths with `/`.
+Each scan assigns a fresh scope and interns exact device namespaces; hard links
+share object keys while retaining separate entry IDs. These are scan-local
+identities, not durable inode references.
+
+The root is resolved component by component with no symlink following and
+search permission on ancestors, then opened for reading. Descendant links and
+special files are indexed as leaves. Traversal crosses visible child mounts;
+each opened directory must match its observed device/inode identity. An alias
+to an ancestor device/inode is conservatively skipped, including bind aliases
+when a mount ID is unavailable. Changed, vanished and inaccessible descendants
+increment skipped coverage. Resource exhaustion and fatal I/O errors fail the
+candidate. A default budget of 128 simultaneously open directories bounds the
+iterative traversal; reaching it fails explicitly rather than truncating paths.
+No device or FIFO is opened. Namespace mutation can produce a partial view;
+this traversal does not promise an atomic snapshot or containment against
+directories concurrently moved after they have been opened.
+
+The injectable Linux directory probe reads filesystem type from an open fd,
+checks statx identity and returned masks before accepting optional mount IDs or
+attributes, and treats unsupported flags ioctls as unknown. Device changes and
+verified mount IDs identify transitions, including same-device bind mounts.
+Absent fields, permission failures and unsupported probes retain generic
+fstat-based traversal. Unknown filesystem types use that same path. Ext4-family
+and Btrfs classification currently selects no traversal optimization. Disabling
+optional probes preserves visible paths. Probing and descriptors stay outside
+the shared core. Each scan still enumerates the entire selected tree; it makes
+no constant-time startup or durable change-replay claim.
+
 This guide describes the Windows x64 sources exercised by the current
 development and release checks. The repository also has existing Windows
 ARM64 build presets. The memory sources below are internal test fixtures.
