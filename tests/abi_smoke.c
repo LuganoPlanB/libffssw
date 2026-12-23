@@ -10,7 +10,7 @@ int main(void)
         return 1;
     }
     if (ffssw_get_abi_version(&version) != FFSSW_OK ||
-        version != UINT32_C(1) || version != FFSSW_ABI_VERSION) {
+        version != UINT32_C(2) || version != FFSSW_ABI_VERSION) {
         return 2;
     }
     if (ffssw_get_abi_version(0) != FFSSW_INVALID_ARGUMENT) {
@@ -20,7 +20,7 @@ int main(void)
         ffssw_index *index = 0;
         uint32_t rebuilt = 99;
         if (ffssw_checkpoint(0, 0, 0) != FFSSW_INVALID_ARGUMENT ||
-            ffssw_restore_volume('D', 0, 0, 0, 0, &index, &rebuilt) != FFSSW_INVALID_ARGUMENT || index || rebuilt) {
+            ffssw_restore_volume(ffssw_root_drive_letter('D'), 0, 0, 0, 0, &index, &rebuilt) != FFSSW_INVALID_ARGUMENT || index || rebuilt) {
             return 4;
         }
     }

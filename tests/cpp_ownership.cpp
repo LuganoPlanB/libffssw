@@ -47,7 +47,7 @@ extern "C" ffssw_status ffssw_open_folder(const uint16_t *, size_t,
     return open_status;
 }
 
-extern "C" ffssw_status ffssw_open_volume(uint16_t, ffssw_scan_cancel cancel,
+extern "C" ffssw_status ffssw_open_volume(ffssw_root, ffssw_scan_cancel cancel,
     void *context, ffssw_index **out, uint64_t *skipped, ffssw_volume_cursor *cursor) {
     *cursor = {1, 2, 3};
     return ffssw_open_folder(nullptr, 0, cancel, context, out, skipped);
@@ -106,7 +106,7 @@ ffssw_status early_return() {
 
 void moves_and_shutdown() {
     open_status = FFSSW_PARTIAL;
-    auto opened = ffssw::index::open_volume('D');
+    auto opened = ffssw::index::open_volume(ffssw::drive_letter('D'));
     CHECK(opened && opened->opening().status == FFSSW_PARTIAL);
     CHECK(opened->opening().skipped == 3 && opened->opening().cursor.next_usn == 3);
     auto index = std::move(*opened);

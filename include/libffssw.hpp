@@ -15,6 +15,15 @@
 
 namespace ffssw {
 
+/** Construct a borrowed Linux root. @param fd Directory descriptor. @return Tagged root. */
+[[nodiscard]] inline ffssw_root directory_fd(int32_t fd) noexcept {
+    return ffssw_root_directory_fd(fd);
+}
+/** Construct a Windows root. @param letter ASCII drive letter. @return Tagged root. */
+[[nodiscard]] inline ffssw_root drive_letter(int32_t letter) noexcept {
+    return ffssw_root_drive_letter(letter);
+}
+
 /** Successful publication and its coverage, corresponding to the C status. */
 enum class coverage : ffssw_status {
     complete = FFSSW_OK,
@@ -173,12 +182,12 @@ public:
         return opened(raw, info);
     }
 
-    /** Open an NTFS index and retain the opening journal cursor and coverage. */
+    /** Open a live root and retain its opening cursor and coverage. */
     [[nodiscard]] static std::expected<index, ffssw_status> open_volume(
-        uint16_t drive, std::stop_token stop = {}) noexcept {
+        ffssw_root root, std::stop_token stop = {}) noexcept {
         ffssw_index *raw{};
         open_info info{};
-        info.status = ffssw_open_volume(drive, stop.stop_possible() ? detail::poll_stop : nullptr,
+        info.status = ffssw_open_volume(root, stop.stop_possible() ? detail::poll_stop : nullptr,
             &stop, &raw, &info.skipped, &info.cursor);
         return opened(raw, info);
     }

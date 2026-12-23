@@ -117,7 +117,7 @@ static int synthetic() {
     ffssw_index *index = reinterpret_cast<ffssw_index *>(1);
     uint64_t skipped{};
     ffssw_volume_cursor cursor{};
-    CHECK(ffssw_open_volume('?', nullptr, nullptr, &index, &skipped, &cursor) ==
+    CHECK(ffssw_open_volume(ffssw_root_drive_letter('?'), nullptr, nullptr, &index, &skipped, &cursor) ==
               FFSSW_INVALID_ARGUMENT &&
           !index);
     return 0;

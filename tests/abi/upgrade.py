@@ -83,6 +83,7 @@ def write_probe(path, checks):
         source.write("#include <stddef.h>\n#include <stdio.h>\n#include <libffssw.h>\nint main(void) {\n")
         for label, expression in checks.items():
             source.write(f'    printf("{label}=%zu\\n", {expression});\n')
+        source.write('    printf("abi.version=%u\\n", (unsigned)FFSSW_ABI_VERSION);\n')
         source.write("    return 0;\n}\n")
 
 
@@ -94,7 +95,13 @@ def compare(reference_exports, actual_exports, documented_exports, reference_lay
     undocumented = additions - documented_exports
     if undocumented:
         raise ComparisonError(f"Undocumented ABI exports: {', '.join(sorted(undocumented))}")
+    reference_version = reference_layout.get("abi.version")
+    candidate_version = actual_layout.get("abi.version")
+    if reference_version != candidate_version and (reference_version, candidate_version) != ("1", "2"):
+        raise ComparisonError("Unexpected ABI version transition")
     for field, expected in reference_layout.items():
+        if field == "abi.version":
+            continue
         actual = actual_layout.get(field)
         if actual != expected:
             raise ComparisonError(f"ABI layout changed: {field} was {expected}, now {actual}")

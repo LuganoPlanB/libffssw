@@ -138,7 +138,7 @@ static void synthetic() {
                                u.size()) == FFSSW_STALE);
     ffssw_index *out = reinterpret_cast<ffssw_index *>(1);
     uint32_t rebuilt{};
-    CHECK(ffssw_restore_volume('D', nullptr, 0, nullptr, nullptr, &out,
+    CHECK(ffssw_restore_volume(ffssw_root_drive_letter('D'), nullptr, 0, nullptr, nullptr, &out,
                                    &rebuilt) == FFSSW_INVALID_ARGUMENT &&
           !out);
     std::cout << "corruption/structure/identities/gaps/offline changes/private "

@@ -1,7 +1,6 @@
 #include "abi_query.h"
 #include "core/handles.h"
 #include "libffssw.h"
-#include "windows/ntfs/token.h"
 #include <algorithm>
 #include <cstring>
 #include <limits>
@@ -43,7 +42,7 @@ ffssw_status next_filtered(ffssw_query &query, std::span<const Matcher> terms,
                 constexpr bool pattern = std::is_same_v<Matcher, QueryPattern>;
                 constexpr auto max_path_units = pattern ? QueryPattern::max_target_units + 1
                     : std::numeric_limits<std::size_t>::max();
-                const auto path = ffssw::render_windows_path(snapshot, id, options.scratch, max_path_units);
+                const auto path = ffssw::abi_platform::render(snapshot, id, options.scratch, max_path_units);
                 if (!path) {
                     if (pattern && path.error() == ffssw::CatalogError::too_large)
                         return FFSSW_INVALID_ARGUMENT;
@@ -95,7 +94,7 @@ extern "C" ffssw_status ffssw_query_create(const ffssw_index *index,
         mode > FFSSW_MATCH_IGNORE_CASE)
         return FFSSW_INVALID_ARGUMENT;
     if (mode == FFSSW_MATCH_IGNORE_CASE &&
-        term_units > static_cast<size_t>(std::numeric_limits<int>::max()))
+        term_units > ffssw::abi_platform::Case::max_units)
         return FFSSW_INVALID_ARGUMENT;
     return boundary([&]() -> ffssw_status {
         std::shared_ptr<const ffssw::Snapshot> snapshot;
@@ -111,7 +110,9 @@ extern "C" ffssw_status ffssw_query_create(const ffssw_index *index,
         owned.reserve(term_units);
         for (size_t i = 0; i < term_units; ++i)
             owned.push_back(static_cast<char16_t>(term[i]));
-        auto matcher = ffssw::LiteralMatcher::create(
+        if (!ffssw::abi_platform::valid_text(owned))
+            return FFSSW_INVALID_ARGUMENT;
+        auto matcher = QueryLiteral::create(
             std::move(owned), mode == FFSSW_MATCH_EXACT
                                   ? ffssw::MatchMode::exact
                                   : ffssw::MatchMode::ordinal_ignore_case);
@@ -146,7 +147,8 @@ extern "C" ffssw_status ffssw_query_create_ex(const ffssw_index *index,
         input.mode > FFSSW_MATCH_IGNORE_CASE || input.combination > FFSSW_QUERY_OR ||
         input.term_count > FFSSW_QUERY_MAX_TERMS || (!input.terms && input.term_count) ||
         (!input.extension && input.extension_units) ||
-        input.extension_units > ffssw::WindowsOrdinalCase::max_units)
+        input.extension_units > ffssw::abi_platform::Case::max_units ||
+        input.extension_units > std::u16string{}.max_size())
         return FFSSW_INVALID_ARGUMENT;
 
     const std::span terms(input.terms, input.term_count);
@@ -155,7 +157,7 @@ extern "C" ffssw_status ffssw_query_create_ex(const ffssw_index *index,
             return FFSSW_INVALID_ARGUMENT;
     }
 #ifndef FFSSW_ENABLE_REGEX
-    if (input.flags & FFSSW_QUERY_REGEX)
+    if (!ffssw::abi_platform::validate_pattern_input && (input.flags & FFSSW_QUERY_REGEX))
         return FFSSW_UNSUPPORTED;
 #endif
     if (!input.flags && !input.extension_units && terms.size() <= 1) {
@@ -168,10 +170,20 @@ extern "C" ffssw_status ffssw_query_create_ex(const ffssw_index *index,
         extension.reserve(input.extension_units);
         for (size_t i = 0; i < input.extension_units; ++i) {
             const auto unit = static_cast<char16_t>(input.extension[i]);
-            if (unit == u'.' || unit == u'/' || unit == u'\\' || unit == u'\0')
+            if (!ffssw::abi_platform::extension_unit(unit))
                 return FFSSW_INVALID_ARGUMENT;
             extension.push_back(unit);
         }
+        if (!ffssw::abi_platform::valid_text(extension))
+            return FFSSW_INVALID_ARGUMENT;
+        if (ffssw::abi_platform::validate_pattern_input && (input.flags & pattern_flags))
+            for (const auto &term : terms)
+                if (!ffssw::abi_platform::valid_units({term.text, term.units}))
+                    return FFSSW_INVALID_ARGUMENT;
+#ifndef FFSSW_ENABLE_REGEX
+        if (input.flags & FFSSW_QUERY_REGEX)
+            return FFSSW_UNSUPPORTED;
+#endif
         std::optional<ffssw::EntryKind> kind;
         if (input.flags & FFSSW_QUERY_FILES_ONLY)
             kind = ffssw::EntryKind::file;
@@ -197,14 +209,16 @@ extern "C" ffssw_status ffssw_query_create_ex(const ffssw_index *index,
                 patterns.push_back(std::move(*pattern));
             }
         } else {
-            auto &literals = std::get<std::vector<ffssw::LiteralMatcher>>(matchers);
+            auto &literals = std::get<std::vector<QueryLiteral>>(matchers);
             literals.reserve(terms.size());
             for (const auto &term : terms) {
                 std::u16string text;
                 text.reserve(term.units);
                 for (size_t i = 0; i < term.units; ++i)
                     text.push_back(static_cast<char16_t>(term.text[i]));
-                auto matcher = ffssw::LiteralMatcher::create(std::move(text), mode);
+                if (!ffssw::abi_platform::valid_text(text))
+                    return FFSSW_INVALID_ARGUMENT;
+                auto matcher = QueryLiteral::create(std::move(text), mode);
                 if (!matcher)
                     return FFSSW_INVALID_ARGUMENT;
                 literals.push_back(std::move(*matcher));
@@ -270,7 +284,7 @@ ffssw_path_copy(const ffssw_query *query, ffssw_entry_id id,
     if (!query || !required || (!buffer && capacity))
         return FFSSW_INVALID_ARGUMENT;
     return boundary([&]() -> ffssw_status {
-        const auto result = ffssw::copy_windows_path(*query->snapshot, id, {buffer, capacity});
+        const auto result = ffssw::abi_platform::copy(*query->snapshot, id, {buffer, capacity});
         if (!result)
             return result.error() == ffssw::CatalogError::invalid_id
                        ? FFSSW_INVALID_ARGUMENT
@@ -327,9 +341,7 @@ ffssw_get_generation(const ffssw_index *index,
         return FFSSW_INVALID_ARGUMENT;
     return boundary([&]() -> ffssw_status {
         std::lock_guard lock(index->mutex);
-        const auto cursor = dynamic_cast<const ffssw::ntfs::NtfsSource *>(index->source.get())
-                                ? ffssw::ntfs::decode_token(index->token).value_or(ffssw_volume_cursor{})
-                                : ffssw_volume_cursor{};
+        const auto cursor = ffssw::abi_platform::cursor(*index);
         *out = {cursor, index->generation.skipped, index->generation.generation,
                 index->generation.state};
         return FFSSW_OK;

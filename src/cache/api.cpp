@@ -1,4 +1,5 @@
 #include "file.h"
+#include "root.h"
 #include <optional>
 #include <stdexcept>
 #include "core/handles.h"
@@ -67,7 +68,7 @@ extern "C" ffssw_status ffssw_checkpoint(const ffssw_index *index,
     });
 }
 extern "C" ffssw_status
-ffssw_restore_volume(uint16_t drive, const uint16_t *p, size_t units,
+ffssw_restore_volume(ffssw_root selected, const uint16_t *p, size_t units,
                          ffssw_scan_cancel cancel, void *context,
                          ffssw_index **out, uint32_t *rebuilt) {
     if (out)
@@ -75,8 +76,9 @@ ffssw_restore_volume(uint16_t drive, const uint16_t *p, size_t units,
     if (rebuilt)
         *rebuilt = 0;
     if (!out || !rebuilt ||
-        !((drive >= 'A' && drive <= 'Z') || (drive >= 'a' && drive <= 'z')))
+        !ffssw::valid_root(selected, FFSSW_ROOT_DRIVE_LETTER))
         return FFSSW_INVALID_ARGUMENT;
+    const auto drive = selected.value;
     return boundary([&]() -> ffssw_status {
         auto target = path(p, units);
         if (!target)
