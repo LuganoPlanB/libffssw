@@ -34,6 +34,19 @@ optional probes preserves visible paths. Probing and descriptors stay outside
 the shared core. Each scan still enumerates the entire selected tree; it makes
 no constant-time startup or durable change-replay claim.
 
+For ext-family directories, a successful flags probe reports casefold as
+enabled or disabled; unavailable definitions, unsupported ioctls and probe
+denials leave it unknown. This observation is local to each opened directory
+and is available to internal scan diagnostics. It never changes returned
+spelling, the reversible filename codec, or the explicit ASCII ignore-case
+query policy. Probe failures do not count as skipped directory entries.
+The native `linux_ext4_live` fixture identifies ext4 from mount information
+and descriptor probes, compares public searches with independent directory
+listings before and after mutations, and reports casefold-specific coverage
+separately. It never enables casefold or changes directory flags. A directory
+without casefold still exercises names, links and reopening; deterministic
+`ext4_flags` checks cover all hint states and probe failures.
+
 This guide describes the Windows x64 sources exercised by the current
 development and release checks. The repository also has existing Windows
 ARM64 build presets. The memory sources below are internal test fixtures.

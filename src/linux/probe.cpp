@@ -1,7 +1,9 @@
 #include "probe.h"
 #include <cerrno>
 #include <fcntl.h>
+#if __has_include(<linux/fs.h>)
 #include <linux/fs.h>
+#endif
 #include <linux/magic.h>
 #include <linux/stat.h>
 #include <sys/ioctl.h>
@@ -29,9 +31,14 @@ struct NativeProbe final : DirectoryProbe {
             data.stx_dev_minor, data.stx_mode};
     }
     std::expected<std::uint32_t, int> flags(int fd) override {
+#ifdef FS_IOC_GETFLAGS
         int data{};
         if (retry([&] { return ::ioctl(fd, FS_IOC_GETFLAGS, &data); }) < 0) return std::unexpected(errno);
         return static_cast<std::uint32_t>(data);
+#else
+        (void)fd;
+        return std::unexpected(EOPNOTSUPP);
+#endif
     }
 };
 }
@@ -58,6 +65,12 @@ DirectoryInfo inspect_directory(int fd, const struct stat& baseline, DirectoryPr
     }
     if (info.filesystem != Filesystem::generic)
         if (auto flags = probe.flags(fd)) info.inode_flags = *flags;
+#ifdef FS_CASEFOLD_FL
+    if (info.filesystem == Filesystem::ext4_family && S_ISDIR(baseline.st_mode)
+            && info.inode_flags)
+        info.casefold = (*info.inode_flags & FS_CASEFOLD_FL)
+            ? Casefold::enabled : Casefold::disabled;
+#endif
     return info;
 }
 bool mount_transition(const struct stat& a, const DirectoryInfo& ai,
