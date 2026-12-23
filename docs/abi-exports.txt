@@ -1,4 +1,4 @@
-# DLL ABI 1: exactly these unmangled public exports.
+# ABI 2: exactly these unmangled public exports.
 ffssw_checkpoint
 ffssw_get_abi_version
 ffssw_get_generation

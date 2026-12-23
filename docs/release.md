@@ -18,7 +18,7 @@ target_link_libraries(my_app PRIVATE libffssw::ffssw)
 
 Include [libffssw.h](https://github.com/LuganoPlanB/libffssw/blob/main/include/libffssw.h)
 and put `bin/ffssw.dll` beside your executable or on its DLL search path.
-Keep Debug and Release runtimes separate. The package uses C ABI 1.
+Keep Debug and Release runtimes separate. The package uses C ABI 2.
 The [export list](https://github.com/LuganoPlanB/libffssw/blob/main/docs/abi-exports.txt)
 shows the functions you can call.
 
@@ -259,7 +259,8 @@ pwsh -NoProfile -File tests/packaging/nuget_consumer.ps1 -MSBuild $msbuild -Feed
 
 Run the Debug and Release preset suites with
 `-DFFSSW_REQUIRE_LANGUAGE_EXAMPLES=ON` at configure time. The
-`abi_previous` and `abi_upgrade` tests exercise earlier ABI 1 clients.
+`abi_previous` checks that earlier ABI 1 clients reject the ABI 2 DLL before
+incompatible calls. `abi_upgrade` preserves unrelated layouts and exports.
 The `package_consumer` and `package_manifest` tests check the installed
 SDK, `cli_installed` runs the standalone CLI, and `example_python`,
 `example_rust` and `example_dotnet` compare the language clients with a C
@@ -314,10 +315,18 @@ publication and official package submissions require their own authorization.
 
 ### Move from an earlier ABI 1 SDK
 
-The ABI version stays at 1. This evolution adds `ffssw_get_stats`,
+ABI 2 breaks the live-root signatures. Check `ffssw_get_abi_version()` before
+calling any other operation, then rebuild clients with matching headers.
+Pass `ffssw_root_drive_letter('D')` on Windows or
+`ffssw_root_directory_fd(fd)` on Linux to both `ffssw_open_volume()` and
+`ffssw_restore_volume()`. The C++ wrapper takes `ffssw::drive_letter('D')`
+or `ffssw::directory_fd(fd)`. There are no ABI 1 compatibility overloads.
+NTFS checkpoint serialization retains its separate format version.
+
+Earlier ABI 1 evolution added `ffssw_get_stats`,
 `ffssw_get_version`, `ffssw_name_copy`, `ffssw_query_create_ex` and
 `ffssw_status_string`. Existing clients can keep calling their current
-entry points. Compile against the current headers and deploy the matching
+entry points with the matching ABI 1 library. Compile against the current headers and deploy the matching
 DLL before using the additions. Zero-initialize the statistics and query
 options structures, then set their `size` fields to the size of the
 structure before calling the functions. The legacy query still uses literal

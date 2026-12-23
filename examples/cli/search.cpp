@@ -173,7 +173,7 @@ private:
 
 std::expected<ffssw::index, ffssw_status> open(const options &opt, std::stop_token stop) {
     if (opt.drive)
-        return ffssw::index::open_volume(static_cast<uint16_t>(opt.drive), stop);
+        return ffssw::index::open_volume(ffssw::drive_letter(opt.drive), stop);
     std::error_code error;
     auto path = std::filesystem::absolute(opt.folder.empty() ? L"." : opt.folder, error);
     if (error)

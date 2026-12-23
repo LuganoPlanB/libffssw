@@ -48,7 +48,12 @@ int wmain(int argc, wchar_t **argv)
 #include "floor_exports.inc"
 #undef ABI_FUNCTION
 
-    CHECK(ffssw_get_abi_version(&version) == FFSSW_OK && version == FFSSW_ABI_VERSION);
+    CHECK(ffssw_get_abi_version(&version) == FFSSW_OK);
+    if (version != FFSSW_ABI_VERSION) {
+        /* Reject before calling any ABI-dependent signature. */
+        CHECK(FFSSW_ABI_VERSION == 1 && version == 2);
+        return 0;
+    }
     CHECK(ffssw_open_folder((const uint16_t *)argv[2], wcslen(argv[2]), count_poll,
                            &polls, &index, &skipped) == FFSSW_OK);
     CHECK(index && skipped == 0 && polls > 0);

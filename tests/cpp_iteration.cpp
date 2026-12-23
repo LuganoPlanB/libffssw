@@ -56,7 +56,7 @@ struct Script : ffssw::Source {
 
 // Inject a deterministic source at acquisition. Query, refresh and release
 // all use the production C ABI implementation.
-extern "C" ffssw_status ffssw_open_volume(uint16_t, ffssw_scan_cancel cancel,
+extern "C" ffssw_status ffssw_open_volume(ffssw_root, ffssw_scan_cancel cancel,
     void *context, ffssw_index **out, uint64_t *skipped, ffssw_volume_cursor *cursor) {
     *out = nullptr;
     *skipped = 0;
@@ -108,7 +108,7 @@ std::vector<row> collect_cpp(ffssw::query &cursor) {
 }
 
 void pinned_and_unicode() {
-    auto cpp_index = ffssw::index::open_volume('D');
+    auto cpp_index = ffssw::index::open_volume(ffssw::drive_letter('D'));
     check(cpp_index.has_value());
     auto pinned = cpp_index->search();
     check(pinned.has_value());
@@ -118,7 +118,7 @@ void pinned_and_unicode() {
     ffssw_index *raw{};
     uint64_t skipped{};
     ffssw_volume_cursor journal{};
-    check(ffssw_open_volume('D', nullptr, nullptr, &raw, &skipped, &journal) == FFSSW_OK);
+    check(ffssw_open_volume(ffssw_root_drive_letter('D'), nullptr, nullptr, &raw, &skipped, &journal) == FFSSW_OK);
     const std::unique_ptr<ffssw_index, decltype(&ffssw_index_release)> c_index(raw, ffssw_index_release);
     const auto old_rows = collect_c(c_index.get());
     check(old_rows.size() == 2 && old_rows.back().second == u"dir\\\u03bb\U0001f408.txt");
@@ -147,7 +147,7 @@ void pinned_and_unicode() {
 }
 
 void empty_and_interrupted() {
-    auto index = ffssw::index::open_volume('D');
+    auto index = ffssw::index::open_volume(ffssw::drive_letter('D'));
     check(index.has_value());
     constexpr uint16_t missing[]{'x', 'y', 'z'};
     auto empty = index->search(missing);

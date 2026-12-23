@@ -9,7 +9,7 @@ extern "C" int abi_smoke_cpp(void)
 {
     uint32_t version = UINT32_MAX;
     if (ffssw_get_abi_version(&version) != FFSSW_OK ||
-        version != UINT32_C(1) || version != FFSSW_ABI_VERSION) {
+        version != UINT32_C(2) || version != FFSSW_ABI_VERSION) {
         return 4;
     }
     if (ffssw_get_abi_version(nullptr) != FFSSW_INVALID_ARGUMENT) {

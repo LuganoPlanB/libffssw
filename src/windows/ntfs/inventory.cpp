@@ -1,4 +1,5 @@
 #include "inventory.h"
+#include "root.h"
 #include "core/handles.h"
 #include "publication.h"
 #include <cstring>
@@ -236,7 +237,7 @@ std::expected<VolumeSnapshot, Error> open_volume(wchar_t drive, Io &io,
 }
 } // namespace ffssw::ntfs
 extern "C" ffssw_status
-ffssw_open_volume(uint16_t drive, ffssw_scan_cancel cancel,
+ffssw_open_volume(ffssw_root selected, ffssw_scan_cancel cancel,
                       void *context, ffssw_index **out, uint64_t *skipped,
                       ffssw_volume_cursor *cursor) {
     if (out)
@@ -246,8 +247,9 @@ ffssw_open_volume(uint16_t drive, ffssw_scan_cancel cancel,
     if (cursor)
         *cursor = {};
     if (!out || !skipped || !cursor ||
-        !((drive >= 'A' && drive <= 'Z') || (drive >= 'a' && drive <= 'z')))
+        !ffssw::valid_root(selected, FFSSW_ROOT_DRIVE_LETTER))
         return FFSSW_INVALID_ARGUMENT;
+    const auto drive = selected.value;
     try {
         std::wstring root;
         root += static_cast<wchar_t>(drive);
