@@ -76,6 +76,7 @@ static std::expected<std::uint64_t, ffssw_status> walk_opened(int root,
         };
         auto root_info = inspect(fd.value, root_stat);
         if (options.directory) options.directory(fd.value, root_info, false);
+        if (options.listing) options.listing(fd.value);
         Directory directory(::fdopendir(fd.value));
         if (!directory) return std::unexpected(error(errno));
         fd.release();
@@ -149,6 +150,8 @@ static std::expected<std::uint64_t, ffssw_status> walk_opened(int root,
             if (!same(metadata, opened) || cycle) { ++skipped; continue; }
             const bool transition = mount_transition(current.metadata, current.info, opened, info);
             if (options.directory) options.directory(child.value, info, transition);
+            if (options.reuse && options.reuse(*token)) continue;
+            if (options.listing) options.listing(child.value);
             Directory next(::fdopendir(child.value));
             if (!next) return std::unexpected(error(errno));
             child.release();

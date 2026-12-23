@@ -1,11 +1,11 @@
 # Source contracts {#source_contract}
 
-## Linux internal tree source
+## Linux tree sources
 
 The native Linux fixtures exercise a scan-only `TreeSource` feeding the same
 catalogue and immutable snapshots as the other adapters. The ABI 2 live-root
 adapter retains a private close-on-exec reference to the caller's directory
-and wraps that same tree source. Each scan opens dot independently, preserving
+and uses `WatchSource` with the same descriptor walker and catalogue builder. Each scan opens dot independently, preserving
 the borrowed descriptor's offset and the selected directory across renames.
 Linux names use reversible surrogate escaping for
 undecodable bytes, retain backslash as data and render relative paths with `/`.
@@ -47,8 +47,10 @@ Probing and descriptors stay outside the shared core. Each scan enumerates
 the safely traversable selected tree; it makes
 no constant-time startup or durable change-replay claim.
 
-Live refresh performs a complete visible-tree reconciliation, including when
-no watch facility is available. Rebuild uses the same scan. Opaque process-local
+Live refresh uses inotify hints on eligible, continuously covered roots to
+reconcile affected directory listings and reuse untouched subtrees. When watch
+coverage is unavailable it performs complete visible-tree reconciliation.
+Rebuild always scans the complete tree. Opaque process-local
 tokens contain a source identity, a lifetime epoch and a unique candidate
 revision; they are installed only by successful core publication. Foreign
 source/epoch tokens require rebuild. Resume is disabled: these tokens provide
@@ -69,11 +71,12 @@ complete scan, including new or moved-in subtrees. An empty bounded drain define
 the covered candidate's queue observation point; later edits remain queued.
 This is not an atomic namespace snapshot. Four unsuccessful quiet attempts, or
 an exhausted drain budget, fail explicitly. Aliases share the kernel watch with
-an identical mask. Failed registrations, unavailable inotify, or skipped entries
-discard the first candidate and return a full reconciliation marked as having
-no continuous coverage. Such a result must continue using full reconciliation.
-Cancellation and failed startup release the stream. This adapter is internal;
-public live refresh still uses the complete reconciliation path described above.
+an identical mask. Unavailable inotify or root registration selects one full scan without
+continuous coverage. Registration failure after listings have begun, or skipped
+entries while coverage was active, discards the first candidate and returns
+a second full reconciliation without continuous coverage. Such a result must continue using full reconciliation.
+Cancellation and failed startup release the stream. Public live roots use
+this startup boundary before enabling incremental listing reuse.
 
 Internal event observations carry a stream epoch. Bounded record parsing rejects
 short records, invalid lengths, unknown descriptors, descriptor reuse and queue
@@ -93,9 +96,53 @@ snapshots, including when no event was queued. Changed or unavailable topology
 invalidates the active epoch; unavailable startup topology requires fallback.
 This conservative global check may rebuild for unrelated mount changes. It
 does not promise detection of a mount change and reversal between observations.
-The event collector consumes hints; retaining them through successful snapshot
-publication belongs to the incremental integration, which is not yet enabled
-through the public live adapter.
+The event collector consumes hints; the live publication adapter below
+retains their effect through confirmed publication or forces reconciliation.
+
+The internal `DeltaTree` reconciler consumes coalesced directory-object hints
+and uses the existing descriptor walker and catalogue builder. It lists root
+and affected ancestor paths, scans new or replaced subtrees, and copies cached
+unaffected descendants with remapped parent IDs. Each candidate gets a fresh
+scan scope and freshly interned exact namespace tuples for copied and new entries.
+A parent with classified directory-entry changes (or unclassified hints)
+forces its immediate directory children to be listed, avoiding
+replacement ambiguity when inode numbers and timestamps recycle. Classified
+file-only edits preserve unrelated child listings. Other
+verified unchanged sibling directories are opened and registered but their
+listings are not read. New directories are registered through the same
+before-listing hook. Ambiguous hints, explicit reconciliation, partial coverage
+and unknown namespaces disable reuse. The owner must use the watch epoch and
+topology checks and retain hints through publication. The public live source
+uses this cache through `WatchSource`. It still copies all entries and
+rebuilds the name arena and sort order for each candidate, so avoiding unrelated
+directory reads does not remove snapshot construction and sorting costs.
+`linux_delta` compares each settled candidate with a clean scan, including
+simulated snapshot namespaces and inaccessible-directory recovery.
+
+The Linux `WatchSource` publication adapter stages one candidate tree and
+opaque receipt. Only the installed receipt presented by the core confirms its
+cache. Cancellation or allocation failure after consuming hints forces full
+reconciliation on retry; it drains a still-covered stream before resetting it,
+so pending overflow takes precedence. Superseding a stream invalidates old
+staged cache confirmations even if the new scan or token allocation fails.
+A known gap remains latched until the core presents a successful rebuild's
+receipt; cancelled rebuild candidates cannot clear it. Source identities and
+monotonic candidate revisions reject foreign and never-issued receipts, and
+no-op refreshes receive distinct receipts and advance generation normally.
+
+Retained cache memory is proportional to the installed and single staged tree;
+there is no history of candidates or accumulated event batches. Startup has
+four quiet attempts, native drains have bounded reads, and watch identities
+are capped by the decoder. Rollback uses conservative full reconciliation
+instead of retaining unbounded hints, including their classification. Snapshot
+copying and sorting remain proportional to the complete catalogue. This
+adapter is tested by `linux_delta_commit`. `linux_live_refresh` exercises real
+public ABI operations using native inotify and forced polling, compares settled
+queries against fresh static scans, retains old queries during publication and
+shutdown, and verifies descriptor/watch cleanup. Directory-read and native
+watch counts identify the path actually executed. Known-unavailable coverage uses a single full reconciliation for startup,
+refresh and rebuild. A failure discovered after listings have begun discards
+the first candidate and requires a second full pass.
 
 For ext-family directories, a successful flags probe reports casefold as
 enabled or disabled; unavailable definitions, unsupported ioctls and probe

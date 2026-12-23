@@ -96,7 +96,11 @@ int main(int argc, char** argv) {
     }
     close(siblings); fs::remove_all(path / "siblings");
     io->registration = {}; io->denied = false; io->enabled = false;
-    auto disabled = session.scan(root);
+    std::size_t disabled_reads{}, expected_directories{1};
+    for (const auto& entry : fs::recursive_directory_iterator(path)) if (entry.is_directory()) ++expected_directories;
+    WalkOptions disabled_options;disabled_options.listing = [&](int){++disabled_reads;};
+    auto disabled = session.scan(root, {}, disabled_options);
+    CHECK(disabled_reads == expected_directories);
     CHECK(disabled && !disabled->covered && io->stopped);
     io->enabled = true; io->churn = true;
     auto churn = session.scan(root, {}, {}, 2);
@@ -107,7 +111,9 @@ int main(int argc, char** argv) {
     bool armed{};
     WalkOptions throwing;
     throwing.fault = ThrowCopy(&armed);
-    io->registration = [&](int) { io->denied = true; armed = true; };
+    int allocation_registrations{};
+    // Lose coverage after root enumeration has begun, so fallback copies options.
+    io->registration = [&](int) { if (++allocation_registrations == 2) { io->denied = true; armed = true; } };
     auto allocation = session.scan(root, {}, throwing);
     CHECK(!allocation && allocation.error() == FFSSW_OUT_OF_MEMORY && io->stopped);
     CHECK(descriptors() == before);

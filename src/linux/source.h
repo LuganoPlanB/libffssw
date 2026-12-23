@@ -4,6 +4,7 @@
 #include <string>
 
 namespace ffssw::linux_fs {
+std::expected<std::uint64_t, ffssw_status> allocate_scan_scope();
 // Path or pinned-directory source. Every scan has a new scope: inode identities are not
 // durable across scans, mounts or restart. Hard links retain distinct entries.
 class TreeSource final : public Source {

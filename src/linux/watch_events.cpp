@@ -41,6 +41,8 @@ std::expected<void, ffssw_status> WatchDecoder::parse(std::span<const std::byte>
             IN_ATTRIB | IN_MODIFY | IN_CLOSE_WRITE | IN_DELETE_SELF | IN_MOVE_SELF;
         if (!(event.mask & changes) || (event.mask & ~(changes | IN_ISDIR))) return gap();
         pending_.dirty.insert(known->second);
+        if ((event.mask & IN_ISDIR) && (event.mask & (IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO)))
+            pending_.directory_children.insert(known->second);
         // Both rename records dirty their own containing directory immediately.
         // Cookies need no pairing: an unmatched end remains a dirty listing.
         if (event.mask & (IN_DELETE_SELF | IN_MOVE_SELF)) pending_.reconcile = true;
@@ -50,7 +52,9 @@ std::expected<void, ffssw_status> WatchDecoder::parse(std::span<const std::byte>
 }
 std::expected<WatchHints, ffssw_status> WatchDecoder::take() {
     if (lost_) return std::unexpected(FFSSW_REBUILD_REQUIRED);
-    return std::exchange(pending_, {});
+    auto result = std::exchange(pending_, {});
+    result.classified = true;
+    return result;
 }
 std::expected<WatchHints, ffssw_status> collect_watch_events(WatchDecoder& decoder, const WatchRead& read) {
     std::array<std::byte, 16384> bytes;
