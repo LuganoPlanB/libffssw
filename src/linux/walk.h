@@ -17,8 +17,13 @@ struct WalkOptions {
     // Internal deterministic I/O fault seam; zero performs the native call.
     std::function<int(Operation, int, std::string_view)> fault;
     bool optional_probes{true};
+    bool force_reconciliation{}; // internal per-instance fallback test seam
     DirectoryProbe* probe{}; // borrowed; null selects the native implementation
     std::function<void(int, const DirectoryInfo&, bool mount_transition)> directory;
+    // Called after validation/registration, before reading a child listing.
+    // A true result means the visitor already supplied its cached descendants.
+    std::function<bool(std::size_t)> reuse;
+    std::function<void(int)> listing; // diagnostic: actual directory enumeration
 };
 // Every root component must be a real directory, not a symlink. Descendants are never followed
 // through symlinks. Each opened directory is pinned and checked against lstat;

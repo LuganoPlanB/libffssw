@@ -1,4 +1,5 @@
 #include "watch.h"
+#include "delta.h"
 #include <array>
 #include <cerrno>
 #include <cstdio>
@@ -65,7 +66,7 @@ private:
 }
 std::unique_ptr<WatchEvents> native_watch_events() { return std::make_unique<NativeEvents>(); }
 std::expected<WatchStart, ffssw_status> WatchSession::scan(int root,
-    ScanCancellation cancel, WalkOptions options, std::size_t max_attempts) {
+    ScanCancellation cancel, WalkOptions options, std::size_t max_attempts, DeltaTree* cache) {
     try {
         if (!events_ || !max_attempts || max_attempts > 64)
             return std::unexpected(FFSSW_INVALID_ARGUMENT);
@@ -77,32 +78,38 @@ std::expected<WatchStart, ffssw_status> WatchSession::scan(int root,
             if (cancel.requested()) return std::unexpected(FFSSW_CANCELLED);
             auto topology = topology_reader_ ? topology_reader_() :
                 std::expected<std::string, ffssw_status>(std::unexpected(FFSSW_IO_ERROR));
-            bool covered = events_->reset() && topology.has_value();
+            bool covered = events_->reset() && topology.has_value() && !options.force_reconciliation;
+            bool listing_started{}, late_loss{};
             auto watched = options;
             watched.directory = [&](int fd, const DirectoryInfo& info, bool transition) {
                 // Registration precedes both user hooks and the first readdir.
-                if (covered && !events_->add(fd)) covered = false;
+                if (covered && !events_->add(fd)) { covered = false; late_loss = listing_started; }
                 if (options.directory) options.directory(fd, info, transition);
             };
-            int owned;
-            do { owned = ::fcntl(root, F_DUPFD_CLOEXEC, 0); }
-            while (owned < 0 && errno == EINTR);
-            if (owned < 0) return std::unexpected(FFSSW_IO_ERROR);
-            TreeSource tree(owned, std::move(watched));
-            auto candidate = tree.scan(cancel);
+            watched.listing = [&](int fd) { listing_started = true; if (options.listing) options.listing(fd); };
+            const auto scan_tree = [&](WalkOptions walk_options) -> std::expected<SourceSnapshot, ffssw_status> {
+                if (cache) return cache->reconcile(root, {{}, true}, cancel, std::move(walk_options));
+                // Copy option arguments before acquiring descriptor ownership.
+                int owned;
+                do { owned = ::fcntl(root, F_DUPFD_CLOEXEC, 0); }
+                while (owned < 0 && errno == EINTR);
+                if (owned < 0) return std::unexpected(FFSSW_IO_ERROR);
+                TreeSource tree(owned, std::move(walk_options));
+                return tree.scan(cancel);
+            };
+            auto candidate = scan_tree(std::move(watched));
             if (!candidate) return std::unexpected(candidate.error());
             // Inaccessible/replaced children cannot claim continuous coverage.
-            covered = covered && candidate->skipped == 0;
+            if (covered && candidate->skipped) { covered = false; late_loss = true; }
             if (!covered) {
                 // A late watch failure may hide edits to an earlier listing.
                 // Discard that candidate and reconcile once with no watch claim.
                 events_->stop();
-                int fallback_fd;
-                do { fallback_fd = ::fcntl(root, F_DUPFD_CLOEXEC, 0); }
-                while (fallback_fd < 0 && errno == EINTR);
-                if (fallback_fd < 0) return std::unexpected(FFSSW_IO_ERROR);
-                TreeSource fallback(fallback_fd, std::move(options));
-                auto reconciled = fallback.scan(cancel);
+                if (!late_loss) {
+                    lost_ = false;
+                    return WatchStart{std::move(*candidate), false, attempt};
+                }
+                auto reconciled = scan_tree(options);
                 if (!reconciled) return std::unexpected(reconciled.error());
                 lost_ = false;
                 return WatchStart{std::move(*reconciled), false, attempt};
