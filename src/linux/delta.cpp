@@ -1,9 +1,25 @@
 #include "delta.h"
 #include "codec.h"
+#include "checkpoint.h"
 #include <algorithm>
 #include <map>
+#include <array>
 
 namespace ffssw::linux_fs {
+std::vector<std::byte> DeltaTree::checkpoint_namespaces() const {
+    ObjectNamespaces spaces;
+    std::vector<CheckpointNamespace> table;
+    for (const auto& record : records_) {
+        const auto id = spaces.intern(record.metadata.st_dev,record.info,record.uncertainty);
+        auto value = checkpoint_namespace(record.metadata,record.info);
+        if (id>checkpoint_namespace_limit || (value.flags&4))
+            return encode_namespaces(std::array{CheckpointNamespace{0,0,0,4,0,0}});
+        if (id > table.size()) table.push_back(value);
+        else if (table[id-1] != value)
+            return encode_namespaces(std::array{CheckpointNamespace{0,0,0,4,0,0}});
+    }
+    return encode_namespaces(table);
+}
 std::expected<SourceSnapshot, ffssw_status> DeltaTree::reconcile(int root,
     const WatchHints& hints, ScanCancellation cancel, WalkOptions options) {
     try {
@@ -41,6 +57,7 @@ std::expected<SourceSnapshot, ffssw_status> DeltaTree::reconcile(int root,
         }
         std::vector<Record> next;
         ObjectNamespaces spaces;
+        if(options.catalogue) options.catalogue();
         CatalogBuilder builder;
         const auto append = [&](Record record) -> std::expected<std::size_t, ffssw_status> {
             if (cancel.requested()) return std::unexpected(FFSSW_CANCELLED);

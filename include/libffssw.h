@@ -240,12 +240,15 @@ FFSSW_API ffssw_status ffssw_shutdown(ffssw_index *index);
 /** @defgroup cache Private checkpoints
  * @{
  */
-/** @brief Save a fresh NTFS snapshot with its journal position and skipped count.
+/** @brief Save a fresh live snapshot with its provider binding and skipped count.
  *
- * Use an existing private directory owned by the process user with only that user in its DACL.
- * Use a local path without reparse points. Keep other processes running under your account
+ * On Windows, use an existing private directory owned by the process user with only that user
+ * in its DACL, and a local path without reparse points. Keep other processes running under your account
  * from changing this path during the save. The checksum detects corruption but cannot authenticate the file.
  * Oversized saves return FFSSW_INVALID_ARGUMENT before replacement. Saving is always explicit.
+ * Linux requires an absolute local path with a private user-owned parent; no symlinks.
+ * On Linux, static indexes return FFSSW_UNSUPPORTED. Nonfresh live generations return FFSSW_STALE.
+ * On Windows, all nonfresh generations (including static indexes) return FFSSW_STALE.
  *
  * @param[in] index Volume index.
  * @param[in] path Absolute local checkpoint filename without embedded NUL.
@@ -257,6 +260,7 @@ FFSSW_API ffssw_status ffssw_checkpoint(const ffssw_index *index, const uint16_t
  *
  * Use the private location required by ffssw_checkpoint(). Unsafe permissions fail with FFSSW_ACCESS_DENIED.
  * Missing, corrupt, incompatible or stale checkpoints trigger a fresh inventory.
+ * Linux verifies the current accessible namespace with a full traversal before reusing a catalogue.
  * The file and working storage must fit in 512 MiB together. Check the skipped count with ffssw_get_generation().
  *
  * @param[in] root Explicit caller-selected root, as for ffssw_open_volume().
@@ -265,7 +269,7 @@ FFSSW_API ffssw_status ffssw_checkpoint(const ffssw_index *index, const uint16_t
  * @param[in] cancel Optional polling callback or NULL.
  * @param[in] context User data passed to cancel.
  * @param[out] out Owned index on success or partial success, otherwise NULL.
- * @param[out] rebuilt On success, 1 for a fresh inventory and 0 for checkpoint replay.
+ * @param[out] rebuilt On success, 1 for a fresh inventory and 0 for validated checkpoint reuse/replay.
  * @return FFSSW_OK or FFSSW_PARTIAL with an index, otherwise an error code.
  */
 FFSSW_API ffssw_status ffssw_restore_volume(ffssw_root root, const uint16_t *path, size_t path_units,
