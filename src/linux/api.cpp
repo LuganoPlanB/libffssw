@@ -2,16 +2,10 @@
 #include "codec.h"
 #include "core/handles.h"
 #include "root.h"
-#include <new>
-#include <stdexcept>
+#include "cache/boundary.h"
 
 namespace {
-template<class F> ffssw_status boundary(F &&operation) noexcept {
-    try { return operation(); }
-    catch (const std::length_error &) { return FFSSW_INVALID_ARGUMENT; }
-    catch (const std::bad_alloc &) { return FFSSW_OUT_OF_MEMORY; }
-    catch (...) { return FFSSW_INTERNAL_ERROR; }
-}
+using ffssw::cache::boundary;
 std::expected<std::string, ffssw_status> path(const uint16_t *input, size_t units) {
     if (!input || !units || units > std::u16string{}.max_size())
         return std::unexpected(FFSSW_INVALID_ARGUMENT);
