@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+  <metadata>
+    <id>libffssw</id>
+    <version>$version$</version>
+    <authors>Plan-B foundation</authors>
+    <description>Native Windows x64 file system search library.</description>
+    <projectUrl>https://github.com/LuganoPlanB/libffssw</projectUrl>
+    <repository type="git" url="https://github.com/LuganoPlanB/libffssw.git" commit="$commit$" />
+    <license type="file">licenses/LICENSE.txt</license>
+    <readme>README.md</readme>
+  </metadata>
+  <files>
+    <file src="sdk/include/libffssw.h" target="build/native/include/libffssw.h" />
+    <file src="sdk/include/libffssw.hpp" target="build/native/include/libffssw.hpp" />
+    <file src="sdk/lib/ffssw.lib" target="build/native/lib/x64/ffssw.lib" />
+    <file src="sdk/bin/ffssw.dll" target="runtimes/win-x64/native/ffssw.dll" />
+    <file src="licenses/LICENSE.txt" target="licenses/LICENSE.txt" />
+    <file src="licenses/NOTICE.txt" target="licenses/NOTICE.txt" />
+    <file src="sdk/share/libffssw/README.md" target="README.md" />
+    <file src="libffssw.targets" target="build/native/libffssw.targets" />
+  </files>
+</package>

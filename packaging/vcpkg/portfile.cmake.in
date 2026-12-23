@@ -1,0 +1,20 @@
+if(NOT TARGET_TRIPLET STREQUAL "x64-windows"
+        OR NOT VCPKG_LIBRARY_LINKAGE STREQUAL "dynamic"
+        OR NOT VCPKG_CRT_LINKAGE STREQUAL "dynamic")
+    message(FATAL_ERROR "libffssw requires the dynamic x64-windows triplet")
+endif()
+
+set(archive "${CMAKE_CURRENT_LIST_DIR}/source.tar.gz")
+file(SHA512 "${archive}" actual_sha512)
+if(NOT actual_sha512 STREQUAL "@SOURCE_SHA512@")
+    message(FATAL_ERROR "libffssw source SHA-512 mismatch")
+endif()
+vcpkg_extract_source_archive(source ARCHIVE "${archive}")
+
+vcpkg_configure_cmake(SOURCE_PATH "${source}" PREFER_NINJA OPTIONS
+    -DFFSSW_VERSION=@VERSION@ -DBUILD_TESTING=OFF -DFFSSW_BUILD_CLI=OFF)
+vcpkg_install_cmake()
+vcpkg_fixup_cmake_targets(CONFIG_PATH lib/cmake/libffssw)
+file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/debug/include"
+    "${CURRENT_PACKAGES_DIR}/debug/share")
+vcpkg_install_copyright(FILE_LIST "${source}/LICENSE")
