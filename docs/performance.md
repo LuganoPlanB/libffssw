@@ -732,3 +732,90 @@ For the storage diagnostics, run the archived `profile_storage.py` from the
 experiment worktree after collecting paired timings. Rebuild
 `ffssw_ingestion_measure` and run it with each entry count to capture arena
 growth, source map sizes, validation storage and the ordered-ID buffer.
+
+## Path rendering and result buffers
+
+`bench/compare.py --paths` measures a fresh query and its path copies together.
+It renders each page into a reusable buffer before recording the first 50
+results or full traversal. An untimed oracle reconstructs the complete path
+from the snapshot's names and parents, then compares every UTF-16 unit and
+the required size. Timed samples record a signature of the result IDs, path
+lengths and boundary units.
+
+The scratch trial stored up to 64 ancestor IDs in a local array and rewalked
+the remaining ancestors on deeper paths. The counted fixture required 32
+parent reads for an exact copy at a depth of 32. It also checked exact and
+one-unit-short buffers, paths beyond the scratch boundary, and a shorter
+path in a reused buffer.
+
+The synthetic path comparisons used seed 42, five baseline–candidate–baseline
+blocks and 100 warm observations per query class and arm. Neither scratch
+trial cleared the latency gate. Both implementations are available in the
+experiment archive.
+
+| Workload | Warm common traversal p95 change | Baseline repeat noise |
+| --- | ---: | ---: |
+| 100,000 entries, first trial | +6.3% | 77.9% |
+| 100,000 entries, revised trial | −4.7% | 56.4% |
+| 1,000,000 entries, revised trial | −9.4% | 51.8% |
+
+The example now retains its query page, UTF-16 path buffer and redirected
+UTF-8 buffer. The allocation-control fixture returned 130 results with paths
+that grow and then shrink across several pages. The original loop allocated
+390 result buffers. The revised loop allocated four while growing the two
+buffers.
+
+A separate 1,600-file run compared the example processes over 100 warm
+observations per arm. Full-output p50 improved by 11.0% against 7.2% repeat
+noise. The first-50 and full-output p95 changes were 6.6% and 13.5% faster,
+within the respective repeat noise of 13.0% and 14.8%. Every output byte
+agreed across versions.
+
+[Windows x64 path results](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/path-reuse-windows-x64.json) · [Path trial patches and raw samples](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/path-reuse-prototype.zip)
+
+Extract the archive and follow `l10-path-replay.md` to build both variants and
+replay the paired comparisons.
+
+## Batched NTFS refresh and full rebuild
+
+The synthetic NTFS fixture starts with 20,000 files across 160 directories.
+It adds 1, 100 or 10,000 files across those directories before each measured
+operation. The timer starts at `ffssw_refresh` or `ffssw_rebuild` and stops
+when a fresh query returns the new marker. A reader pins the original
+snapshot in every arm. A fresh NTFS scan supplies the complete path, identity
+and kind digest for each edit size.
+
+Each edit size ran in five rebuild–refresh–rebuild blocks with a fresh process
+per arm and 100 warm observations per arm. The first observation follows
+fixture setup and has its own measurement. Private commit is the process
+high-water mark through the measured operations, including fixture setup. The
+table gives paired role medians.
+
+| Edits | Rebuild visibility p95 (ms) | Refresh visibility p95 (ms) | Rebuild peak private (MiB) | Refresh peak private (MiB) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 28.15 | 6.89 | 17.50 | 15.20 |
+| 100 | 30.16 | 13.19 | 17.33 | 15.20 |
+| 10,000 | 44.11 | 22.53 | 23.84 | 20.29 |
+
+The current refresh path cleared the paired latency and peak-memory gates at
+all three sizes. Within parent reconciliation, a separate diagnostic
+attributed 27% to 41% of the time to catalogue reconstruction, including
+traversal, lookups, allocation and copying. That puts an upper bound on the
+share attributable to copying and leaves the block-sharing trial unwarranted.
+
+The equivalence test compares full paths, object identities and kinds after
+single edits, a burst, a new hard link, a subtree rename and journal
+overflow. It confirms the rename uses a full scan, the overflow requires an
+explicit rebuild, and four pinned generations keep their original contents.
+Each superseded snapshot expires when its reader closes.
+
+[Windows x64 refresh results](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/delta-refresh-windows-x64.json) · [Raw samples and phase instrumentation](https://github.com/LuganoPlanB/libffssw/blob/main/docs/measurements/delta-refresh-prototype.zip)
+
+```powershell
+cmake --preset release
+cmake --build --preset release --target ffssw_delta_measure
+python bench/compare_delta.py out/build/release/Release/ffssw_delta_measure.exe `
+    --population 20000 --blocks 5 --samples-per-block 20 `
+    --build-flags 'VS2022 x64 Release /O2 /GL /LTCG C++latest' `
+    --output out/delta.json --raw out/delta-raw.json
+```

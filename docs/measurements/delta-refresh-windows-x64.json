@@ -1,0 +1,235 @@
+{
+  "schema": 1,
+  "population": "synthetic",
+  "initial_files": 20000,
+  "directories": 160,
+  "snapshot_reader_pinned": true,
+  "machine": {
+    "cpu": "Intel(R) Core(TM) Ultra 7 258V",
+    "logical_processors": 8,
+    "physical_memory_bytes": 34359738368,
+    "windows_kernel_version": "10.0.26100"
+  },
+  "compiler": [
+    "194234444",
+    "202004",
+    "Release",
+    "x64"
+  ],
+  "build_flags": "VS2022 x64 Release /O2 /GL /LTCG C++latest; affinity mask 0x8",
+  "binary_sha256": "3ecaec28d03f75010b0833f9b268f6a00c54d05501db56f6f7b4a4eafc824f14",
+  "observed_from": "2026-12-23T00:54:02.722909+00:00",
+  "observed_through": "2026-12-23T00:54:31.584682+00:00",
+  "block_order": [
+    "rebuild",
+    "refresh",
+    "rebuild"
+  ],
+  "blocks": 5,
+  "warm_samples_per_edit_size_per_arm": 100,
+  "first_samples_per_edit_size_per_arm": 5,
+  "oracle": {
+    "1": [
+      20161,
+      5240774700839095591
+    ],
+    "100": [
+      20260,
+      12094579359914910526
+    ],
+    "10000": [
+      30160,
+      3945193693020695986
+    ]
+  },
+  "wrong_result_control": "rejected",
+  "slowdown_control": {
+    "verdict": "rejected",
+    "delta_fraction": 3.19023739521105,
+    "repeat_noise_fraction": 0.16553568215245462
+  },
+  "metrics": {
+    "1": {
+      "first_visibility_ms": {
+        "rebuild": 26.8548,
+        "refresh": 6.2688,
+        "delta_fraction": -0.7678438373469596,
+        "repeat_noise_fraction": 0.17033925215644005,
+        "regression_limit_fraction": 0.17033925215644005,
+        "regression": false,
+        "improved": true
+      },
+      "warm_visibility_p50_ms": {
+        "rebuild": 26.27535,
+        "refresh": 6.2849,
+        "delta_fraction": -0.7608746903438045,
+        "repeat_noise_fraction": 0.04493868535303529,
+        "regression_limit_fraction": 0.05,
+        "regression": false,
+        "improved": true
+      },
+      "warm_visibility_p95_ms": {
+        "rebuild": 28.146250000000002,
+        "refresh": 6.8905,
+        "delta_fraction": -0.7606080703027659,
+        "repeat_noise_fraction": 0.16553568215245462,
+        "regression_limit_fraction": 0.16553568215245462,
+        "regression": false,
+        "improved": true
+      },
+      "peak_private_bytes": {
+        "rebuild": 18352128.0,
+        "refresh": 15937536,
+        "delta_fraction": -0.12957401846290736,
+        "repeat_noise_fraction": 0.009852216748768473,
+        "regression_limit_fraction": 0.05,
+        "regression": false,
+        "improved": true
+      },
+      "warm_private_with_reader_p95_bytes": {
+        "rebuild": 12169216.0,
+        "refresh": 10850304,
+        "delta_fraction": -0.10871760350050488,
+        "repeat_noise_fraction": 0.04491413474240423,
+        "regression_limit_fraction": 0.05,
+        "regression": false,
+        "improved": true
+      }
+    },
+    "100": {
+      "first_visibility_ms": {
+        "rebuild": 27.2468,
+        "refresh": 12.2735,
+        "delta_fraction": -0.5524801645178228,
+        "repeat_noise_fraction": 0.08644684880426323,
+        "regression_limit_fraction": 0.08644684880426323,
+        "regression": false,
+        "improved": true
+      },
+      "warm_visibility_p50_ms": {
+        "rebuild": 26.64365,
+        "refresh": 11.7739,
+        "delta_fraction": -0.5644112553949944,
+        "repeat_noise_fraction": 0.042496650780752473,
+        "regression_limit_fraction": 0.05,
+        "regression": false,
+        "improved": true
+      },
+      "warm_visibility_p95_ms": {
+        "rebuild": 30.16265,
+        "refresh": 13.189,
+        "delta_fraction": -0.5578362242727317,
+        "repeat_noise_fraction": 0.20434613324820267,
+        "regression_limit_fraction": 0.20434613324820267,
+        "regression": false,
+        "improved": true
+      },
+      "peak_private_bytes": {
+        "rebuild": 18173952.0,
+        "refresh": 15933440,
+        "delta_fraction": -0.12456396984359176,
+        "repeat_noise_fraction": 0.013522650439486139,
+        "regression_limit_fraction": 0.05,
+        "regression": false,
+        "improved": true
+      },
+      "warm_private_with_reader_p95_bytes": {
+        "rebuild": 12154880.0,
+        "refresh": 11210752,
+        "delta_fraction": -0.07283197831978319,
+        "repeat_noise_fraction": 0.04205994369928796,
+        "regression_limit_fraction": 0.05,
+        "regression": false,
+        "improved": true
+      }
+    },
+    "10000": {
+      "first_visibility_ms": {
+        "rebuild": 41.808099999999996,
+        "refresh": 20.3346,
+        "delta_fraction": -0.49172960188399617,
+        "repeat_noise_fraction": 0.14806022946775588,
+        "regression_limit_fraction": 0.14806022946775588,
+        "regression": false,
+        "improved": true
+      },
+      "warm_visibility_p50_ms": {
+        "rebuild": 40.29665,
+        "refresh": 20.7055,
+        "delta_fraction": -0.48336799503965405,
+        "repeat_noise_fraction": 0.09119247610689095,
+        "regression_limit_fraction": 0.09119247610689095,
+        "regression": false,
+        "improved": true
+      },
+      "warm_visibility_p95_ms": {
+        "rebuild": 44.113600000000005,
+        "refresh": 22.5341,
+        "delta_fraction": -0.47708497387071375,
+        "repeat_noise_fraction": 0.23806183078858292,
+        "regression_limit_fraction": 0.23806183078858292,
+        "regression": false,
+        "improved": true
+      },
+      "peak_private_bytes": {
+        "rebuild": 25001984.0,
+        "refresh": 21270528,
+        "delta_fraction": -0.1491069965590693,
+        "repeat_noise_fraction": 0.0024543892661376093,
+        "regression_limit_fraction": 0.05,
+        "regression": false,
+        "improved": true
+      },
+      "warm_private_with_reader_p95_bytes": {
+        "rebuild": 16418816.0,
+        "refresh": 16154624,
+        "delta_fraction": -0.018844377885935355,
+        "repeat_noise_fraction": 0.02648187105556243,
+        "regression_limit_fraction": 0.05,
+        "regression": false,
+        "improved": false
+      }
+    }
+  },
+  "raw_sha256": "3871385ce685cca9a398dbc31ff3147ea2a263b749fe8c816e4c688f5046f783",
+  "reconstruction_profile": {
+    "1": {
+      "warm_median_ms": {
+        "index_old_children": 0.42825,
+        "list_affected_parents": 0.027749999999999997,
+        "reconstruct_catalogue": 1.63555,
+        "freeze_and_sort": 4.02905
+      },
+      "warm_reconstruction_fraction": 0.26773834697108595
+    },
+    "100": {
+      "warm_median_ms": {
+        "index_old_children": 0.5287,
+        "list_affected_parents": 2.0838,
+        "reconstruct_catalogue": 4.51495,
+        "freeze_and_sort": 4.09225
+      },
+      "warm_reconstruction_fraction": 0.3963246337147276
+    },
+    "10000": {
+      "warm_median_ms": {
+        "index_old_children": 0.5220499999999999,
+        "list_affected_parents": 4.2287,
+        "reconstruct_catalogue": 7.658250000000001,
+        "freeze_and_sort": 6.315300000000001
+      },
+      "warm_reconstruction_fraction": 0.4081919634427998
+    }
+  },
+  "block_sharing": "not trialled; reconstruction accounted for less than half of measured reconciliation time",
+  "archive_sha256": "53a92d72693b6fb880dbba66133356a96d50dc18569998991999b4b93898d5dd",
+  "archive_contents": {
+    "l10.2-pairs-raw.json": "3871385ce685cca9a398dbc31ff3147ea2a263b749fe8c816e4c688f5046f783",
+    "l10.2-pairs-summary.json": "c67481eea6594aa39ee64e1e5612e040557f637c4dbc09a3f9dd3e8d643af5a5",
+    "l10.2-profile-summary.json": "9b7e715db76e53acd95a70b345ba99ca361119809584e6b446192d2454816adc",
+    "l10.2-delta-profile.patch": "6bfb44135c407c68519c93a778d6371738aaf3254115f81cf46c7a7eca9b7a4e",
+    "l10-delta-replay.md": "3b75101409ced3955698b5a3e4316d4f3ad35f6701b3b48430c485d778a5e743",
+    "l10-run-affinity.py": "daa56f21fa809c14a67b8694049893582233718d4a790ce5bb068bc2010ad247",
+    "l10-run-delta-profile.py": "f3edd0e0e0de586a65d29ac63f8dd8ad4342fda37ec2f71d4349ba6109d1501f"
+  }
+}

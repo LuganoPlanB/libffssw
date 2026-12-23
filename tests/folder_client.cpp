@@ -57,7 +57,7 @@ Result run(const std::wstring& executable, const fs::path& temp,
 }
 int wmain(int argc, wchar_t** argv) {
     try {
-        CHECK(argc == 2);
+        CHECK(argc == 3);
         const auto temp = fs::current_path() / (L"folder-client-" + std::to_wstring(GetCurrentProcessId()));
         CHECK(fs::create_directory(temp));
         Cleanup cleanup{temp};
@@ -82,6 +82,22 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(result.exit == 1 && result.error.find("stdout") != std::string::npos);
         result = run(argv[1], temp, L"", false, true);
         CHECK(result.exit == 1);
+
+        const auto reuse = temp / L"reuse";
+        CHECK(fs::create_directory(reuse));
+        std::string expected;
+        for (int i = 0; i < 130; ++i) {
+            const auto digits = std::to_string(1000 + i);
+            std::wstring name(digits.begin(), digits.end());
+            if (i == 1) name += L"-longer-\u03a9";
+            std::ofstream(reuse / (name + L".txt")) << "fixture";
+            expected += digits;
+            if (i == 1) expected += "-longer-\xCE\xA9";
+            expected += ".txt\n";
+        }
+        result = run(argv[2], temp, L"\"" + reuse.wstring() + L"\" \".txt\"");
+        if (result.exit != 0) std::cerr << result.error;
+        CHECK(result.exit == 0 && result.output == expected && result.error.empty());
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }
