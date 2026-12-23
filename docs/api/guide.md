@@ -19,6 +19,52 @@ in the public include directory. You should see `libffssw.h`. On ARM64, use `rel
 The example searches the name alone. It prints each matching path relative
 to the folder you gave it. See @ref folder_guide for path rules and exit codes.
 
+## Run the standalone search CLI
+
+Build `ffssw_search` with C++23 and the Windows x64 SDK. Extract the entire
+SDK ZIP, then use the [CLI sources from GitHub](https://github.com/LuganoPlanB/libffssw/tree/main/examples/cli).
+You can copy just `CMakeLists.txt` and `search.cpp` into a separate directory.
+The example below assumes those files are in `cli` and the extracted SDK is in
+`sdk`.
+
+~~~{.powershell}
+cmake -S .\cli -B .\search-build -A x64 "-DCMAKE_PREFIX_PATH=$PWD\sdk"
+cmake --build .\search-build --config Release
+Copy-Item .\sdk\bin\ffssw.dll .\search-build\Release\
+.\search-build\Release\ffssw_search.exe --folder . --files --extension txt --limit 20 notes
+~~~
+
+Put the SDK DLL beside the executable as shown, or add the SDK's `bin`
+directory to your process's `PATH`. The library's source build also offers
+the `ffssw_search` target with `-DFFSSW_BUILD_CLI=ON`.
+
+The CLI searches the current folder by default. Give it a literal, case-sensitive
+substring, or pass `--ignore-case` for ordinal case-insensitive matching. Use an
+empty substring to list all entries. With `--path`, the substring applies to
+relative paths instead of basenames. Choose `--files` or `--dirs` to filter by
+kind, `--extension EXT` for the final extension without the dot, and `--limit N`
+to stop after a positive number of results. Place `--` before a substring that
+starts with a hyphen.
+
+Use `--ntfs D:` in place of `--folder` to search a local NTFS volume. This
+requires permission to read the volume. The CLI runs with the permissions
+of the invoking process. A warning on standard error indicates partial
+coverage.
+
+Each result is a root-relative path on its own line. The CLI writes UTF-16 to a
+Windows console and emits UTF-8 without a BOM, using LF line endings, when
+standard output is redirected. A shell or downstream program can transcode
+those bytes. Press Ctrl+C to cancel. A cancelled search may already have
+streamed part of its output.
+
+| Exit code | Meaning |
+|-----------|---------|
+| 0 | Search emitted at least one result, or help was displayed. |
+| 1 | No match. |
+| 2 | Invalid command line. |
+| 3 | Source, search or output failure. |
+| 130 | Cancelled. |
+
 ## Search from C
 
 The [public header](https://github.com/LuganoPlanB/libffssw/blob/main/include/libffssw.h)
