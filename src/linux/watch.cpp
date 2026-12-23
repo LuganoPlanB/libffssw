@@ -66,7 +66,8 @@ private:
 }
 std::unique_ptr<WatchEvents> native_watch_events() { return std::make_unique<NativeEvents>(); }
 std::expected<WatchStart, ffssw_status> WatchSession::scan(int root,
-    ScanCancellation cancel, WalkOptions options, std::size_t max_attempts, DeltaTree* cache) {
+    ScanCancellation cancel, WalkOptions options, std::size_t max_attempts, DeltaTree* cache,
+    const ScanOperation* operation) {
     try {
         if (!events_ || !max_attempts || max_attempts > 64)
             return std::unexpected(FFSSW_INVALID_ARGUMENT);
@@ -88,6 +89,7 @@ std::expected<WatchStart, ffssw_status> WatchSession::scan(int root,
             };
             watched.listing = [&](int fd) { listing_started = true; if (options.listing) options.listing(fd); };
             const auto scan_tree = [&](WalkOptions walk_options) -> std::expected<SourceSnapshot, ffssw_status> {
+                if (operation) return (*operation)(std::move(walk_options));
                 if (cache) return cache->reconcile(root, {{}, true}, cancel, std::move(walk_options));
                 // Copy option arguments before acquiring descriptor ownership.
                 int owned;

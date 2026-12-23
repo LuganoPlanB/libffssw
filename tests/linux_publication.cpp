@@ -90,9 +90,9 @@ bool publication(const fs::path& root) {
     options.directory = [&](int, const DirectoryInfo&, bool) { if (fault == -1) stop = true; };
     auto owned = make_live_index(fd, {}, options); CHECK(owned); auto& index = **owned;
     auto foreign = make_live_index(fd, {}); close(fd); CHECK(foreign);
-    CHECK(index.source->capabilities().incremental && !index.source->capabilities().resume);
+    CHECK(index.source->capabilities().incremental && index.source->capabilities().resume);
     auto initial = SourceSnapshot{index.snapshot, index.generation.skipped, index.token};
-    CHECK(initial.token.size() == 24);
+    CHECK(initial.token.size() >= 32);
     auto candidate = index.source->changes(initial, {});
     CHECK(candidate && candidate->from == initial.token && candidate->next.token != initial.token);
     CHECK(index.token == initial.token && generation(&index).generation == 0);
