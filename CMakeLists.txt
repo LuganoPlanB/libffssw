@@ -57,9 +57,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_library(ffssw SHARED src/abi.cpp src/info.cpp src/linux/api.cpp)
     target_link_libraries(ffssw PRIVATE ffssw_linux)
     target_compile_definitions(ffssw PRIVATE "FFSSW_BUILD_VERSION=\"${PROJECT_VERSION}\"")
-    target_include_directories(ffssw PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+    target_include_directories(ffssw PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
     set_target_properties(ffssw PROPERTIES CXX_EXTENSIONS OFF CXX_VISIBILITY_PRESET hidden
-        VISIBILITY_INLINES_HIDDEN ON OUTPUT_NAME ffssw SOVERSION 2)
+        VISIBILITY_INLINES_HIDDEN ON OUTPUT_NAME ffssw VERSION ${PROJECT_VERSION} SOVERSION 2)
     file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/docs/abi-exports.txt" ffssw_exports REGEX "^ffssw_")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/docs/abi-exports.txt")
@@ -68,6 +69,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_options(ffssw PRIVATE "LINKER:--no-undefined"
         "LINKER:--version-script=${CMAKE_CURRENT_BINARY_DIR}/ffssw.exports")
     set_property(TARGET ffssw APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/ffssw.exports")
+    include(cmake/linux-sdk.cmake)
 endif()
 
 if(BUILD_TESTING)

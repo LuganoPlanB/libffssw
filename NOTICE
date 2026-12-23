@@ -12,12 +12,14 @@ PARTICULAR PURPOSE. See LICENSE for the GNU General Public License.
 
 Third-party/runtime notices:
 No third-party source code or libraries are bundled in the installed package.
-The implementation uses the Windows SDK APIs and the MSVC C/C++ runtime.
-Release clients need the Microsoft Visual C++ v14 x64 runtime and Windows UCRT
+On Windows the implementation uses the Windows SDK APIs and the MSVC C/C++ runtime.
+Windows release clients need the Microsoft Visual C++ v14 x64 runtime and Windows UCRT
 (on the tested Windows 11 system). These runtimes are supplied separately by
 Microsoft; no Microsoft redistributable installer is bundled. Debug builds need
 Visual Studio debug runtimes and are development artifacts, not the release RC.
 The test-only privileged broker is excluded from installation.
+Linux builds use system-provided C, C++ and compiler runtimes (glibc, libstdc++
+and libgcc on the tested GNU/Linux system); none are bundled.
 
 LICENSE is the unmodified GNU GPL version 3 text. The project's grant above
 permits GPL-3.0-or-later. License text provenance: the local MSYS2 ccache
