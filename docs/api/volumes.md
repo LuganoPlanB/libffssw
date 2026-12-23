@@ -1,4 +1,158 @@
-# NTFS updates and checkpoints {#volume_guide}
+# Live roots, updates and checkpoints {#volume_guide}
+
+## Linux live roots
+
+Use `ffssw_root_directory_fd(fd)` for both open and restore. Every nonnegative
+Linux `int` descriptor is representable, including zero and values above 65535.
+Pass the full value without narrowing. Keep the borrowed directory descriptor
+valid until the synchronous call returns. The library then owns a private
+close-on-exec reference with independent enumeration offsets. The caller still
+owns and may close its descriptor. No call changes the working directory.
+On Windows, select a drive explicitly with `ffssw_root_drive_letter('D')`.
+ABI 2 rejects wrong-platform tags and invalid values before I/O. Recompile
+clients for ABI 2. There are no ABI 1 selector compatibility shims.
+
+Live Linux roots support refresh, rebuild, shutdown, stats, generation,
+checkpoint and restore. The public NTFS cursor is always zero. Eligible covered
+inotify roots reconcile affected listings and reuse unaffected subtrees.
+Unavailable watches use complete visible-tree reconciliation. Every candidate
+still copies the catalogue and rebuilds its name arena and sort order.
+Rebuild always scans the complete tree. Neither startup nor restore is
+constant-time. Mount topology changes, overflow or lost coverage can return
+@ref FFSSW_REBUILD_REQUIRED. Keep using old queries if appropriate and call
+@ref ffssw_rebuild to establish a new observation epoch.
+
+Freshness describes an observation point, with no background freshness
+guarantee. Covered scans drain a bounded watch queue after enumeration and may
+retry if edits arrived. Polling fallback is a best-effort traversal. Neither
+is an atomic view of a changing tree or durable USN-style replay. A successful
+refresh may advance generation even when names did not change. Check coverage
+separately and create a new query to see a newly published generation.
+
+Place checkpoints outside the indexed tree to avoid indexing cache writes.
+Use an absolute reversible UTF-16 path and a private user-owned parent with
+mode 0700. Ancestors must be root- or user-owned and not group/other writable,
+except root-owned sticky directories. Symlinks and multiply linked leaves
+are rejected. Supported local cache filesystems include ext-family, Btrfs,
+tmpfs, overlayfs and XFS. Remote or unknown storage fails closed. Verified
+procfs at `/proc/self/fd` is required for cache reads. Trust the same user and
+mount administration. Checksums detect corruption without authenticating it.
+Keep cache and working storage together within the 512 MiB codec budget.
+Oversized saves return INVALID_ARGUMENT. Unsafe storage returns ACCESS_DENIED.
+Save only a fresh generation. Static Linux indexes return UNSUPPORTED and
+nonfresh live indexes return STALE. File replacement is atomic, but an I/O
+error after rename can mean new bytes are visible with uncertain durability.
+
+After offline edits, reopen the selected root and call restore with that root
+and the same cache path. Linux establishes a new watch stream and validates
+the complete accessible namespace before reuse. `rebuilt=0` still costs full
+traversal, codec decoding and sorting. Changed, missing, corrupt, partial or
+unverifiable caches take a fresh scan with `rebuilt=1`. The first refresh after
+reuse also reconciles completely. Check PARTIAL and skipped coverage on either
+path. See @ref source_contract for trust, namespace and recovery details.
+
+### Runnable Linux lifecycle example
+
+Create `$work/live-source` and save `live.c` and the CMakeLists.txt below
+together in that directory. Run it twice, editing the tree between runs
+to exercise recovery after offline changes. Arguments must be absolute ASCII
+paths for this compact example, so choose an ASCII TMPDIR for the quick start.
+The query shows only the first page. Production clients must loop until an
+empty page and apply the reversible
+encoding in @ref folder_guide for arbitrary bytes.
+
+```c
+#define _POSIX_C_SOURCE 200809L
+#include <libffssw.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static int usable(ffssw_status s) {
+    return s == FFSSW_OK || s == FFSSW_PARTIAL;
+}
+int main(int argc, char **argv) {
+    ffssw_index *index = NULL;
+    ffssw_query *query = NULL;
+    uint32_t rebuilt = 0;
+    uint16_t *cache = NULL;
+    int result = 1;
+    if (argc != 3 || argv[1][0] != '/' || argv[2][0] != '/') return 2;
+    size_t n = strlen(argv[2]);
+    if (n > SIZE_MAX / sizeof(*cache) - 1) return 2;
+    cache = malloc((n + 1) * sizeof(*cache));
+    if (!cache) return 1;
+    for (size_t i = 0; i <= n; ++i) {
+        unsigned char c = (unsigned char)argv[2][i];
+        if (c > 127) { free(cache); return 2; }
+        cache[i] = c;
+    }
+    int fd = open(argv[1], O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0) { free(cache); return 1; }
+    ffssw_status s = ffssw_restore_volume(ffssw_root_directory_fd(fd),
+        cache, n, NULL, NULL, &index, &rebuilt);
+    close(fd);
+    if (!usable(s)) goto done;
+    printf("restore=%s rebuilt=%u\n", ffssw_status_string(s), rebuilt);
+    if (s == FFSSW_PARTIAL) fputs("incomplete namespace coverage\n", stderr);
+    s = ffssw_refresh(index, NULL, NULL);
+    if (s == FFSSW_REBUILD_REQUIRED) s = ffssw_rebuild(index, NULL, NULL);
+    if (!usable(s)) goto done;
+    ffssw_generation g = {0};
+    s = ffssw_get_generation(index, &g);
+    if (s != FFSSW_OK) goto done;
+    printf("skipped=%llu\n", (unsigned long long)g.skipped);
+    /* Query the raw filename bytes 62 61 64 FF through canonical UTF-16. */
+    const uint16_t escaped[] = {'b', 'a', 'd', 0xdcff};
+    s = ffssw_query_create(index, escaped, 4, FFSSW_MATCH_EXACT, &query);
+    if (s != FFSSW_OK) goto done;
+    ffssw_entry_id ids[8];
+    size_t count = 0;
+    s = ffssw_query_next(query, ids, 8, &count);
+    if (s != FFSSW_OK) goto done;
+    printf("escaped matches=%zu\n", count);
+    s = ffssw_checkpoint(index, cache, n);
+    if (s == FFSSW_OK) result = 0;
+done:
+    if (result) fprintf(stderr, "status=%s\n", ffssw_status_string(s));
+    ffssw_query_release(query);
+    if (index) ffssw_shutdown(index);
+    ffssw_index_release(index);
+    free(cache);
+    return result;
+}
+```
+
+Link through an installed CMake package, using the relocated SDK from the
+quick start. Save this CMakeLists.txt beside `live.c`.
+
+```cmake
+cmake_minimum_required(VERSION 3.25)
+project(live_example LANGUAGES C)
+find_package(libffssw CONFIG REQUIRED)
+add_executable(live live.c)
+target_compile_features(live PRIVATE c_std_11)
+target_link_libraries(live PRIVATE libffssw::ffssw)
+```
+
+```sh
+mkdir -m 700 "$work/cache"
+cmake -S "$work/live-source" -B "$work/live-build" -G Ninja \
+  -DCMAKE_PREFIX_PATH="$work/sdk"
+cmake --build "$work/live-build"
+"$work/live-build/live" "$work/tree" "$work/cache/index.ffssw"
+touch "$work/tree/offline.txt"
+"$work/live-build/live" "$work/tree" "$work/cache/index.ffssw"
+```
+
+Use `$work/live-source` for the separate source directory above. Missing cache
+and offline namespace edits cause `rebuilt=1`. An unchanged verified tree may
+reuse with `rebuilt=0`. Both runs should report one escaped match on the quick
+start tree. A partial result requires reporting the omitted coverage.
+
+## Windows NTFS roots
 
 Use @ref ffssw_open_volume when you need to follow changes across a local
 NTFS volume. You need direct read access and an active USN change journal.

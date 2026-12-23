@@ -1,4 +1,89 @@
-# Build and use libffssw on Windows
+# Build and use libffssw
+
+## Linux build and installed SDK
+
+Follow the [Linux quick start](api/guide.md#linux-quick-start) to configure,
+build, test, install, relocate and query a native SDK. The
+[installation guide](linux-sdk.md) covers custom directories and the installed
+manifest. Linux exports the same 20 C ABI 2 names with SONAME `libffssw.so.2`.
+Source builds and relocated consumers are covered by native tests. Distribution
+release packaging and signing remain separate from this Linux source workflow.
+The SDK and source commands after the handoff record describe Windows.
+
+### Linux port review and Windows handoff
+
+The Linux port was compared with baseline
+`c8271502e2893b8bde842d04c6fdc31834892ef8`. It adds byte-preserving names,
+descriptor-relative tree scanning, ext4 and Btrfs probes, live refresh with
+gap recovery, private checkpoint storage, restart validation and a relocatable
+SDK. These adapters share the existing catalogue, publication and query engine.
+Folder scans remain static on both platforms. Linux live roots expose all
+20 ABI operations, including explicit refresh, rebuild and recovery.
+
+ABI 2 changes `ffssw_open_volume` and `ffssw_restore_volume` together to take
+`ffssw_root` by value. Recompile callers and foreign-function declarations.
+Use `ffssw_root_directory_fd(fd)` on Linux with the full nonnegative descriptor
+and `ffssw_root_drive_letter('D')` on Windows. The export names and unrelated
+layouts and status values remain fixed. ABI 1 selector calls have no shim.
+The older SDK fixtures check preserved layouts and exports but cannot prove
+compatibility of the replaced selector signatures.
+Unchanged export names can hide an incompatible by-value selector call.
+The previous-client negative test is version-aware and avoids calling those
+replaced signatures after observing an ABI mismatch.
+
+| Area reviewed across the branch | Deferred Windows verification |
+| --- | --- |
+| `include/libffssw.h`, `include/libffssw.hpp`, `src/root.h` | Native C and C++ tagged-root passing, invalid platform/value rejection and migrated language clients on x64 and ARM64. |
+| `src/abi_platform.h`, `src/abi_query.h`, `src/core/pattern.h` | Windows ordinal UTF-16 matching, backslash rendering, both wildcard separator spellings, regex limits, extension filters and unchanged short-buffer behavior. The default separator policy remains Windows-compatible. |
+| `src/abi.cpp`, `src/windows/ntfs/inventory.cpp`, `src/cache/api.cpp` | NTFS cursor projection now passes through the platform seam. Verify volume serial, journal ID and next USN, root selection, journal gap handling and cancellation without changing token or checkpoint bytes. |
+| `src/cache/boundary.h`, shared `src/cache/write.cpp` extracted from `src/cache/file.cpp` | Exception mapping and Windows write/flush/replace cleanup, checkpoint round trips, interrupted saves, private DACLs and NTFS replay. Shared codec and Windows token formats are preserved by design. |
+| `CMakeLists.txt`, `CMakePresets.json`, `cmake/linux-sdk.cmake` | RC, MSVC options, Release IPO, Psapi, Advapi32, Windows providers, benchmarks, signing and SDK packaging stay in the Windows graph. Build Debug and Release with native MSVC x64 and ARM64, checking transitive cache links after the shared-library split. Existing Windows preset values remain unchanged. |
+| `docs/abi-exports.txt`, `tests/abi/*`, `tests/abi_previous.cmake` and migrated callers | Confirm ABI 2 and exactly 20 exports in PE binaries, unchanged unrelated layout checks, intentional ABI 1 to 2 test handling and package/runtime version agreement. |
+
+Run the later Windows pass independently on both architectures. Include folder
+and pattern regressions, live NTFS permissions and USN/rebuild/checkpoint cases,
+installed SDK consumers, CLI and language examples, package manifests, installer
+or vcpkg integration, machine types and the existing signing policy checks.
+Linux execution supplies no Windows build or runtime evidence. Windows testing,
+Wine, cross-compilation, workflow dispatch, unrelated Windows repairs and
+changes to signing were excluded from this port. No Linux benchmark or
+distribution release is claimed.
+
+The native Linux matrix uses GCC 14.2 and Ninja with Debug/regex OFF,
+Release/regex ON and Debug/regex ON with AddressSanitizer and
+UndefinedBehaviorSanitizer. Before documentation changes, each local variant
+registered 45 tests with 44 passed, zero failures and one skipped live Btrfs
+test. The documented Debug quick start reproduced those counts and exercised
+the moved SDK. It printed the expected normal and escaped-byte paths. The
+documented lifecycle client observed cold, offline-edited and unchanged
+recovery with `rebuilt=1`, `1` and `0`, respectively. Each query found the raw
+FF-byte filename. Run the native gates again on the final candidate.
+
+```sh
+# B is a new absolute build path under a private writable task directory.
+launcher="$(command -v ccache || true)"
+cmake -S . -B "$B" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON \
+  -DCMAKE_C_COMPILER_LAUNCHER="$launcher" -DCMAKE_CXX_COMPILER_LAUNCHER="$launcher"
+cmake --build "$B"
+ctest --test-dir "$B" -N
+ctest --test-dir "$B" --no-tests=error --output-on-failure
+git diff --check
+git diff --name-only c8271502e2893b8bde842d04c6fdc31834892ef8
+```
+
+`.github/workflows/linux.yml` records the same three configurations, relocated
+SDK coverage and a 20-export comparison across variants. Local replay does
+not establish a hosted CI result. Native ext4 coverage does not establish
+casefold-enabled coverage. Live Btrfs subvolume/snapshot checks require the
+optional fixtures in the [source guide](api/sources.md#native-feature-coverage).
+Deterministic probe-disabled, overflow, polling, differential and restart tests
+remain required when live features are missing. Recovery validates the whole
+accessible namespace and makes no constant-time or durable replay promise.
+Inotify observations and polling traversals are not atomic filesystem views.
+Process-interruption tests do not simulate power loss. Doxygen was unavailable
+for the local documentation pass, so rendered-site validation remains open.
+Independent whole-branch review and final clean native gates are required
+after milestone acceptance and after any review correction.
 
 ## Use the SDK
 
@@ -18,7 +103,9 @@ target_link_libraries(my_app PRIVATE libffssw::ffssw)
 
 Include [libffssw.h](https://github.com/LuganoPlanB/libffssw/blob/main/include/libffssw.h)
 and put `bin/ffssw.dll` beside your executable or on its DLL search path.
-Keep Debug and Release runtimes separate. The package uses C ABI 2.
+Keep Debug and Release runtimes separate. Source builds from this branch use
+C ABI 2. Check the ABI reported by a downloaded SDK separately. A published
+download may predate this migration.
 The [export list](https://github.com/LuganoPlanB/libffssw/blob/main/docs/abi-exports.txt)
 shows the functions you can call.
 

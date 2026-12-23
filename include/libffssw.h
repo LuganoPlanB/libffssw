@@ -49,7 +49,7 @@ typedef int32_t ffssw_status;
 #define FFSSW_UNSUPPORTED ((ffssw_status)8) /**< Provider or operation unavailable. */
 #define FFSSW_ACCESS_DENIED ((ffssw_status)9) /**< Insufficient access or unsafe checkpoint location. */
 #define FFSSW_STALE ((ffssw_status)10) /**< Generation is not fresh. */
-#define FFSSW_REBUILD_REQUIRED ((ffssw_status)11) /**< Journal history cannot be replayed. Rebuild the index. */
+#define FFSSW_REBUILD_REQUIRED ((ffssw_status)11) /**< Linux observation continuity or Windows journal replay was lost. Rebuild the index. */
 #define FFSSW_SHUTDOWN ((ffssw_status)12) /**< Publication has stopped. */
 
 #define FFSSW_ABI_VERSION UINT32_C(2) /**< Version expected by this header. */
@@ -86,21 +86,21 @@ static FFSSW_INLINE ffssw_root ffssw_root_drive_letter(int32_t letter) {
 }
 #undef FFSSW_INLINE
 
-/** @brief Check the loaded DLL against FFSSW_ABI_VERSION.
+/** @brief Check the loaded library against FFSSW_ABI_VERSION.
  *
  * @param[out] out Receives the ABI version.
  * @return FFSSW_OK or FFSSW_INVALID_ARGUMENT for NULL.
  */
 FFSSW_API ffssw_status ffssw_get_abi_version(uint32_t *out);
 
-/** @brief Get the version built into the loaded DLL.
+/** @brief Get the version built into the loaded library.
  *
- * Matches the DLL version resource and CMake package metadata. Release builds
+ * Matches CMake package metadata and, on Windows, the DLL version resource. Release builds
  * use the version supplied to CMake as FFSSW_VERSION. Development builds use
  * the same setting, which defaults to "0.1.0" and carries no revision suffix.
  * Concurrent callers may read the string.
  *
- * @return Immutable NUL-terminated UTF-8 owned by the DLL until it unloads.
+ * @return Immutable NUL-terminated UTF-8 owned by the library until it unloads.
  * The caller must not free it.
  */
 FFSSW_API const char *ffssw_get_version(void);
@@ -108,7 +108,7 @@ FFSSW_API const char *ffssw_get_version(void);
 /** @brief Get the stable name of a status, such as "FFSSW_OK".
  *
  * @param[in] status A status code. Unrecognized codes yield "FFSSW_UNKNOWN_STATUS".
- * @return Immutable NUL-terminated UTF-8 owned by the DLL until it unloads.
+ * @return Immutable NUL-terminated UTF-8 owned by the library until it unloads.
  * The caller must not free it. Concurrent callers may read the string.
  */
 FFSSW_API const char *ffssw_status_string(ffssw_status status);
@@ -128,7 +128,7 @@ typedef uint32_t ffssw_entry_id;
 typedef int (*ffssw_scan_cancel)(void *context);
 /** @} */
 
-/** @defgroup volume NTFS volumes and updates
+/** @defgroup volume Live roots and updates
  * @{
  */
 /** Journal position scoped to one volume and journal instance. */
@@ -159,7 +159,7 @@ FFSSW_API ffssw_status ffssw_open_volume(ffssw_root root,
     ffssw_scan_cancel cancel, void *context, ffssw_index **out,
     uint64_t *skipped, ffssw_volume_cursor *cursor);
 #define FFSSW_GENERATION_STATIC UINT32_C(0) /**< Fixed folder snapshot. */
-#define FFSSW_GENERATION_FRESH UINT32_C(1) /**< Caught up to a captured journal end. */
+#define FFSSW_GENERATION_FRESH UINT32_C(1) /**< Observed through a Linux scan boundary or Windows journal end. */
 #define FFSSW_GENERATION_STALE UINT32_C(2) /**< Freshness is unconfirmed. */
 #define FFSSW_GENERATION_REBUILD_REQUIRED UINT32_C(3) /**< A new inventory is required. */
 #define FFSSW_GENERATION_SHUTDOWN UINT32_C(4) /**< No further updates can publish. */
@@ -170,23 +170,23 @@ typedef struct ffssw_generation {
     uint64_t generation; /**< Publication number for this index. */
     uint32_t state; /**< One of the FFSSW_GENERATION_* values. */
 } ffssw_generation;
-/** @brief Apply changes up to the journal position captured by this call.
+/** @brief Reconcile Linux directory changes or replay a captured Windows journal end.
  *
  * Only one writer runs at a time. If the update fails, the previous snapshot and cursor remain available.
  * Existing queries still see their original results. Check the index state with ffssw_get_generation().
  *
- * @param[in] index Live NTFS index.
+ * @param[in] index Live Linux tree or Windows NTFS index.
  * @param[in] cancel Optional polling callback or NULL.
  * @param[in] context User data passed to cancel.
  * @return FFSSW_OK or FFSSW_PARTIAL on publication, otherwise a status code.
  */
 FFSSW_API ffssw_status ffssw_refresh(ffssw_index *index, ffssw_scan_cancel cancel, void *context);
-/** @brief Scan the volume again after a gap in journal history.
+/** @brief Scan the complete selected tree or volume after a continuity gap.
  *
  * Only one writer runs at a time. If the update fails, the previous snapshot and cursor remain available.
  * Existing queries still see their original results. Check the index state with ffssw_get_generation().
  *
- * @param[in] index Live NTFS index.
+ * @param[in] index Live Linux tree or Windows NTFS index.
  * @param[in] cancel Optional polling callback or NULL.
  * @param[in] context User data passed to cancel.
  * @return FFSSW_OK or FFSSW_PARTIAL on publication, otherwise a status code.
@@ -194,7 +194,7 @@ FFSSW_API ffssw_status ffssw_refresh(ffssw_index *index, ffssw_scan_cancel cance
 FFSSW_API ffssw_status ffssw_rebuild(ffssw_index *index, ffssw_scan_cancel cancel, void *context);
 /** @brief Read the current state and coverage together.
  *
- * Folder snapshots stay fixed. A fresh NTFS snapshot may still have missing names. Call ffssw_refresh() to see later changes.
+ * Folder snapshots stay fixed. A fresh live snapshot may still have missing names. Call ffssw_refresh() to see later changes.
  *
  * @param[in] index Folder or volume index.
  * @param[out] out Caller-owned metadata.
@@ -231,7 +231,7 @@ FFSSW_API ffssw_status ffssw_get_stats(const ffssw_index *index, ffssw_stats *ou
  *
  * Queries still work. Wait for all calls to finish before releasing the index.
  *
- * @param[in] index Live NTFS index.
+ * @param[in] index Live Linux tree or Windows NTFS index.
  * @return FFSSW_OK on success or FFSSW_UNSUPPORTED for folder indexes.
  */
 FFSSW_API ffssw_status ffssw_shutdown(ffssw_index *index);

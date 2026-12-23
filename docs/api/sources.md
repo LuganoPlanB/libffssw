@@ -1,5 +1,34 @@
 # Source contracts {#source_contract}
 
+## Source capabilities
+
+| Source | Scan and search | Refresh and rebuild | Checkpoint recovery |
+| --- | --- | --- | --- |
+| Generic Linux directory | Visible tree, lossless byte names, static folder or live fd root. | Live roots reconcile the complete tree when continuous watch coverage is unavailable. Rebuild scans all directories. | Private local cache, full namespace validation or cold scan. |
+| Linux ext4 | Same tree contract. Optional casefold hints never change query policy. | Eligible covered inotify roots reuse unaffected listings. Full reconciliation on fallback. | Same validation cost and trust rules as generic Linux. |
+| Linux Btrfs | Same tree contract, verified subvolume identities where available. | Covered inotify or full reconciliation. Unknown identities use conservative traversal. | Reuse requires verified namespace evidence, otherwise cold scan. |
+| Windows folder | Static tree, native UTF-16 and backslash paths. | Reopen to scan again. | Static source has no recovery. |
+| Windows NTFS | Volume inventory and hard-link reconciliation. | USN replay or explicit volume rebuild. | Compatible checkpoint plus USN replay, otherwise inventory. |
+
+Linux static folders support search, stats and generation but no live updates.
+Regex is optional on both platforms and returns UNSUPPORTED when disabled.
+No source polls for freshness in the background. Published snapshots are immutable and queries pin their original snapshot. Acquisition can observe concurrent edits at different
+times. A skipped count is coverage metadata, not a missing-file count.
+
+## Native feature coverage
+
+Run the cumulative native suite with the commands in @ref mainpage. Deterministic
+probe, watch-gap, policy and storage fixtures must pass even when live features
+are absent. A skipped live fixture is not exercised coverage. Place the private build directory on ext4 to exercise `linux_ext4_live`
+there. That fixture uses the build directory as its scratch parent.
+Configure `FFSSW_TEST_BTRFS_SCRATCH` to a writable Btrfs parent for
+`linux_btrfs_live`. Both create private ordinary trees only. Optional
+`FFSSW_TEST_BTRFS_FIXTURE` supplies a prearranged read-only-scanned tree with
+nested subvolumes and snapshots. No fixture creates subvolumes, mounts a
+filesystem, changes directory flags or requires root. Report absent casefold,
+nested subvolume and read-only snapshot coverage separately. Probe-disabled
+fixtures verify generic fallback without those features.
+
 ## Linux tree sources
 
 Linux live checkpoints explicitly save a fresh published snapshot, its root
@@ -272,9 +301,9 @@ read-only snapshot coverage; absent nested or read-only fixtures remain
 explicit coverage gaps. Generic scans use an independent conservative ancestor
 check and report skipped boundaries separately from full visible traversal.
 
-This guide describes the Windows x64 sources exercised by the current
-development and release checks. The repository also has existing Windows
-ARM64 build presets. The memory sources below are internal test fixtures.
+The following Windows contracts retain their existing x64 and ARM64 build
+presets. Linux validation does not establish Windows runtime coverage.
+The memory sources below are internal test fixtures.
 
 | Source | Scan | Update | Checkpoint recovery |
 | --- | --- | --- | --- |
@@ -284,10 +313,10 @@ ARM64 build presets. The memory sources below are internal test fixtures.
 
 ## Scan and publish a snapshot
 
-The Windows adapters acquire native entries and provide names, kinds, parents
+The platform adapters acquire native entries and provide names, kinds, parents
 and identities. The core builds the catalogue, orders IDs and owns the
 immutable snapshot and query lifetime. The C facade validates arguments
-and handles Windows output. A query pins the snapshot that supplied its
+and handles platform output. A query pins the snapshot that supplied its
 IDs and can keep reading it after a refresh, rebuild or index release.
 
 Observe cancellation while enumerating, appending and finalizing a scan.
@@ -345,14 +374,9 @@ that failed recovery leaves the prior published generation usable. Read
 
 ## Questions for future adapters
 
-- For ext4, how should names round-trip when bytes cannot be decoded as
-  Unicode? Which mount options change lookup case rules, and when can an
-  inode identity be reused?
-- For Btrfs, how should subvolume and snapshot identity qualify object keys?
-  How can an adapter tell when a change stream has gaps across those boundaries?
 - For macOS, which volume rules determine case and normalization behavior?
   Can a change feed establish continuity across coalesced events, or should
   the adapter request a rescan?
 
-These are design questions for future ports. The supported source APIs here
-are Windows folder and NTFS search.
+These are design questions for future ports. Linux tree and Windows folder
+and NTFS contracts are described above.
