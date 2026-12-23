@@ -102,6 +102,23 @@ int main(int argc, char **argv) {
     options.size = sizeof(options);
     CHECK(ffssw_query_create_ex(index, &options, &query) == FFSSW_OK);
     ffssw_query_release(query); query = NULL;
+    {
+        const uint16_t pattern[] = {'^','n','e','e','d','l','e','.','*','t','x','t','$'};
+        ffssw_query_term term = {pattern, sizeof(pattern) / sizeof(pattern[0])};
+        options.flags = FFSSW_QUERY_REGEX; options.terms = &term; options.term_count = 1;
+#if FFSSW_EXPECT_REGEX
+        CHECK(ffssw_query_create_ex(index, &options, &query) == FFSSW_OK);
+        CHECK(ffssw_query_next(query, &id, 1, &written) == FFSSW_OK && written == 1);
+        CHECK(ffssw_path_copy(query, id, output, 64, &required) == FFSSW_OK && memcmp(output, expected, sizeof(expected)) == 0);
+        CHECK(ffssw_query_next(query, &id, 1, &written) == FFSSW_OK && written == 0);
+        ffssw_query_release(query); query = NULL;
+        puts("shared ABI regex ON: anchored pattern matched expected path");
+#else
+        CHECK(ffssw_query_create_ex(index, &options, &query) == FFSSW_UNSUPPORTED && !query);
+        puts("shared ABI regex OFF: pattern rejected as unsupported");
+#endif
+        options.flags = 0; options.terms = NULL; options.term_count = 0;
+    }
     CHECK(ffssw_query_create(index, needle, 6, FFSSW_MATCH_EXACT, &query) == FFSSW_OK);
     CHECK(ffssw_shutdown(index) == FFSSW_UNSUPPORTED);
     ffssw_index_release(index); index = NULL;
