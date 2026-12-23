@@ -1,0 +1,8 @@
+{
+  "name": "libffssw",
+  "version": "@VERSION@",
+  "description": "Windows file system search library",
+  "homepage": "https://github.com/LuganoPlanB/libffssw",
+  "license": "GPL-3.0-or-later",
+  "supports": "windows & x64 & !static & !staticcrt"
+}

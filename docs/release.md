@@ -183,3 +183,74 @@ pwsh -NoProfile -File tests/signing_package.ps1 -Dll out/build/release/Release/f
 
 The offline test uses a temporary certificate, an isolated trust file and
 a mocked timestamp.
+
+### Stage a local vcpkg overlay
+
+Use the release version, its corresponding source tarball and the SHA-512
+digest recorded for that tarball. For a local rehearsal, create the tarball
+from the approved full Git commit with
+`git archive --format=tar.gz --prefix=libffssw/ --output=source.tar.gz COMMIT`
+and record its SHA-512 with `Get-FileHash -Algorithm SHA512 source.tar.gz`.
+The [overlay staging script](https://github.com/LuganoPlanB/libffssw/blob/main/packaging/vcpkg/Stage-Overlay.ps1)
+compares that digest before copying the archive. The port verifies it again
+before extraction. Keep the staged archive with the overlay when moving it.
+
+```powershell
+./packaging/vcpkg/Stage-Overlay.ps1 -Version $version -SourceArchive $archive -SourceSha512 $sha512 -OutputDirectory $overlay
+```
+
+In the consumer's manifest, add `libffssw` as a dependency. Run
+`vcpkg install --triplet=x64-windows --overlay-ports="$overlay"` from that
+manifest directory and configure the CMake project with the vcpkg toolchain. Link to
+`libffssw::ffssw` after `find_package(libffssw CONFIG REQUIRED)`. The port
+installs both Debug and Release DLLs and import libraries. It supports
+the dynamic `x64-windows` triplet only and has no port dependencies.
+You need MSVC with C++23 support, CMake 3.25 or newer and Ninja.
+Release clients need the Microsoft Visual C++ x64 runtime. Debug clients
+need the debug runtime supplied by the Visual Studio C++ tools.
+
+To replay the CMake smoke test, use a fresh manifest directory with a
+`vcpkg.json` containing `{"dependencies":["libffssw"]}` and a
+`vcpkg-configuration.json` containing `{"default-registry":null}`.
+Install with `--binarysource=clear`, then run this command from the source
+root. Pass the absolute path to the vcpkg installation and the manifest's
+`vcpkg_installed` directory. Choose a new work directory for the smoke test.
+
+```powershell
+pwsh -NoProfile -File tests/packaging/vcpkg_consumer.ps1 -VcpkgRoot $vcpkgRoot -InstalledDirectory $installed -Version $version -WorkDirectory $vcpkgTest
+```
+
+### Stage a local NuGet feed
+
+Use the verified x64 Release SDK ZIP, its recorded SHA-256, the Git commit
+used to build it and the same release version supplied to CMake and the
+vcpkg overlay. When x64 signing is required, use the ZIP and digest from
+the signing job. The staging script checks the ZIP digest and the DLL's
+architecture and version before packing. It requires PowerShell 7 and
+the .NET 10 SDK or newer.
+
+```powershell
+pwsh -NoProfile -File packaging/nuget/Stage-Package.ps1 -Version $version -SourceCommit $commit -SdkArchive $sdkZip -SdkSha256 $sdkSha256 -OutputDirectory $nugetStage
+$feed = Join-Path $nugetStage feed
+```
+
+Add that directory as a local NuGet source and install `libffssw` at the
+staged version into a native Visual C++ `packages.config` project. In a
+hand-authored project, import
+`packages\libffssw.VERSION\build\native\libffssw.targets` after
+`Microsoft.Cpp.targets` using the project's restore path and package
+version. The package supplies the headers and import library, copies the
+Release DLL next to the executable and reports an error for platforms
+other than x64. Running the program requires the Microsoft Visual C++ x64
+runtime.
+
+Run the smoke test from the source root with the 64-bit MSBuild executable
+from Visual Studio 2022 and the v143 x64 C++ tools installed. If you have
+several v143 versions, pass `-VCToolsVersion` to select a complete installation.
+Use a fresh work directory. The test restores from the local feed with
+isolated caches and verifies the SDK payload, x64 executable and rejection
+of Win32 and a missing DLL.
+
+```powershell
+pwsh -NoProfile -File tests/packaging/nuget_consumer.ps1 -MSBuild $msbuild -Feed $feed -SdkArchive $sdkZip -Version $version -SourceCommit $commit -WorkDirectory $nugetTest
+```

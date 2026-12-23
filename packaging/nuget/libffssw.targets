@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <_LibffsswRuntime>$(MSBuildThisFileDirectory)..\..\runtimes\win-x64\native\ffssw.dll</_LibffsswRuntime>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Platform)' == 'x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <AdditionalDependencies>$(MSBuildThisFileDirectory)lib\x64\ffssw.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <Target Name="ValidateLibffssw" BeforeTargets="PrepareForBuild">
+    <Error Code="FFSSW001" Condition="'$(Platform)' != 'x64'" Text="libffssw supports Windows x64 only. Select the x64 project platform." />
+    <Error Code="FFSSW002" Condition="!Exists('$(_LibffsswRuntime)')" Text="The libffssw package is missing its x64 runtime DLL. Restore the complete package." />
+  </Target>
+  <Target Name="CopyLibffsswRuntime" AfterTargets="Link">
+    <Copy SourceFiles="$(_LibffsswRuntime)" DestinationFolder="$(TargetDir)" />
+  </Target>
+</Project>
