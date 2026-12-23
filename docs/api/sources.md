@@ -2,6 +2,47 @@
 
 ## Linux tree sources
 
+The private Linux checkpoint reader accepts absolute reversible UTF-16 paths.
+It rejects empty/dot components and follows no caller-supplied symlinks. Each
+ancestor is pinned with a descriptor and must be owned by root or the effective
+user, without group/other write access (root-owned sticky directories are
+allowed). The parent must be effective-user-owned with no group/other access.
+Local ext-family, Btrfs, tmpfs, overlayfs and XFS parents are accepted; unknown
+and remote filesystems fail closed. Ancestor mount transitions are allowed;
+leaf mount transitions are rejected where mount IDs are available. Mount
+administration and the same user are trusted. A same-user rename can move a
+pinned directory; this reader does not promise pathname containment against it.
+
+The leaf is pinned using O_PATH, checked for private ownership and regular
+file type, then reopened through verified procfs at `/proc/self/fd`. This avoids
+opening devices or blocking on FIFOs even during replacement. Missing procfs
+is an I/O failure, not a cache miss. Multiple hard links are rejected; an old
+pinned inode unlinked by atomic replacement remains readable. Reads are bounded
+by the checkpoint size limit and reject observed truncation/growth or mutation.
+This detects ordinary concurrent changes, not malicious same-user writes or
+an atomic filesystem view. The openat2 path and component fallback have native
+fixtures, including a build with openat2 definitions disabled. The reader is
+internal; public checkpoint/restore integration follows separately.
+
+The private writer uses the shared `FileIo` write loop with Linux operations.
+It creates an O_EXCL sibling with 128 bits from `getrandom`, close-on-exec and
+exact mode 0600. It verifies that the created inode does not alias the target
+before writing, including on casefold filesystems. It retries interrupted and
+partial writes, fsyncs the completed file, replaces the target using renameat
+on the pinned parent, then fsyncs that directory. A pre-rename failure leaves
+the previous target intact. A directory-sync failure after successful rename
+returns `durability_uncertain`: complete new bytes are visible, but crash
+durability is unconfirmed. Successful save assumes the filesystem and storage
+honor fsync; no power-loss claim is inferred from process-interruption tests.
+
+The private parent and its temporary namespace are trusted to the effective
+user. Concurrent library saves use separate siblings and readers see complete
+old or new files. Cleanup removes only the owned temporary inode at its
+original sibling name, preserving collisions and substituted names. Killing
+a writer before rename can leave a private orphan sibling; subsequent saves
+neither adopt it nor sweep unrelated files. There is no guarantee against a
+malicious same-user substitution between validation and rename.
+
 The native Linux fixtures exercise a scan-only `TreeSource` feeding the same
 catalogue and immutable snapshots as the other adapters. The ABI 2 live-root
 adapter retains a private close-on-exec reference to the caller's directory
