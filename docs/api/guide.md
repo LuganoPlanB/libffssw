@@ -227,6 +227,7 @@ never backtracks. The engine is part of the library, with no external dependency
 
 If you need to pick up changes without scanning the whole tree again,
 read @ref volume_guide before opening a volume.
+See @ref source_contract for adapter capabilities and snapshot ownership.
 
 ## How the example reads paths
 
