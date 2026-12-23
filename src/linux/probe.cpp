@@ -8,7 +8,6 @@
 #if __has_include(<linux/btrfs.h>)
 #include <linux/btrfs.h>
 #endif
-#include <linux/stat.h>
 #include <sys/ioctl.h>
 #include <sys/statfs.h>
 #include <sys/sysmacros.h>
