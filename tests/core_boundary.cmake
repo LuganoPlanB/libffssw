@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 # The shared source can include private core headers and these standard headers.
 # The remaining index handle also uses the public C declarations.
 set(allowed_headers
-    algorithm atomic cstdint expected limits memory mutex optional span stdexcept string
+    algorithm array atomic cstdint expected limits memory mutex optional span stdexcept string
     string_view utility vector libffssw.h)
 
 function(is_allowed_include result directive directory)

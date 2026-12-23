@@ -3,13 +3,18 @@
 
 #include "windows/name_policy.h"
 #include "core/query_filter.h"
+#include "core/pattern.h"
 #include <atomic>
+#include <variant>
+
+using QueryPattern = ffssw::BasicPatternMatcher<ffssw::WindowsOrdinalCase>;
+using QueryTerms = std::variant<std::vector<ffssw::LiteralMatcher>, std::vector<QueryPattern>>;
 
 struct StructuredQuery {
     ffssw::EntryFilter<ffssw::WindowsOrdinalCase> entry;
     bool full_path;
     bool any_term;
-    std::vector<ffssw::LiteralMatcher> terms;
+    QueryTerms terms;
     std::u16string scratch;
 };
 

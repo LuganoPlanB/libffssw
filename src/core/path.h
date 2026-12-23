@@ -15,10 +15,11 @@ struct PathCopy {
 // The policy supplies the prefix for each component and the terminating unit.
 template <typename PathPolicy, typename Catalog, typename Unit>
 std::expected<PathCopy, CatalogError> copy_path(
-    const Catalog& snapshot, EntryId id, std::span<Unit> buffer) {
+    const Catalog& snapshot, EntryId id, std::span<Unit> buffer,
+    std::size_t max_units = std::numeric_limits<std::size_t>::max()) {
     const auto entries = snapshot.entries();
     if (id >= entries.size()) return std::unexpected(CatalogError::invalid_id);
-    constexpr auto max_units = std::numeric_limits<std::size_t>::max();
+    if (max_units == 0) return std::unexpected(CatalogError::too_large);
     std::size_t units = 1;
     for (auto current = id; current != root_id; current = entries[current].parent) {
         const auto& entry = entries[current];

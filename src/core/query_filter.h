@@ -28,13 +28,13 @@ struct EntryFilter {
     }
 };
 
-template <typename Matcher>
+template <typename Matcher, typename Compare>
 std::expected<bool, MatchError> match_terms(
-    std::span<const Matcher> terms, bool any, std::u16string_view text) {
+    std::span<const Matcher> terms, bool any, Compare compare) {
     if (terms.empty())
         return true;
     for (const auto &term : terms) {
-        const auto match = term.contains(text);
+        const auto match = compare(term);
         if (!match || *match == any)
             return match;
     }
