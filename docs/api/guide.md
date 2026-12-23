@@ -1,10 +1,52 @@
 # Search a folder {#mainpage}
 
 <div class="intro">
-<div class="kicker">WINDOWS X64 + ARM64 &nbsp; / &nbsp; C API</div>
+<div class="kicker">LINUX + WINDOWS &nbsp; / &nbsp; C ABI 2</div>
 <div class="headline">Find files by name</div>
-<div>Scan a folder once, then search the names in memory. You can run several queries at the same time with your usual Windows permissions.</div>
+<div>Scan a folder once, then search the names in memory. You can run several queries at the same time with your usual permissions.</div>
 </div>
+
+## Linux quick start
+
+Use a 64-bit Linux host, CMake 3.25 or newer, Ninja, Python 3.8 or newer and a C++23
+compiler with `std::expected` and `std::span` support. GCC 14.2 is exercised
+by the native matrix. Run from the repository root. Choose a new writable
+absolute TMPDIR under a secure parent outside the tree you want to search.
+Cache tests require private ancestors without group/other write access, with
+an exception for root-owned sticky directories. Install binutils (`nm` and
+`readelf`) and `ldd` for package checks.
+
+```sh
+work="$(mktemp -d "${TMPDIR:-/tmp}/ffssw-quick-XXXXXX")"
+launcher="$(command -v ccache || true)"
+cmake -S . -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+  -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER="$launcher" \
+  -DCMAKE_CXX_COMPILER_LAUNCHER="$launcher"
+cmake --build "$work/build"
+ctest --test-dir "$work/build" --no-tests=error --output-on-failure
+cmake --install "$work/build" --prefix "$work/sdk-original"
+mv "$work/sdk-original" "$work/sdk"
+cmake -S "$work/sdk/share/libffssw/examples/linux" -B "$work/client" -G Ninja \
+  -DCMAKE_PREFIX_PATH="$work/sdk"
+cmake --build "$work/client"
+mkdir -p "$work/tree"
+touch "$work/tree/needle.txt"
+python3 -c 'import os,sys; open(os.fsencode(sys.argv[1])+b"/bad\xff", "wb").close()' "$work/tree"
+"$work/client/ffssw_linux_search" "$work/tree" needle
+"$work/client/ffssw_linux_search" "$work/tree"
+```
+
+The first query prints `PATH 006e006500650064006c0065002e007400780074`.
+The second also prints `PATH 006200610064dcff`. Each four-digit group is a
+UTF-16 code unit. This output retains escaped bytes without lossy conversion.
+Opening status and skipped count go to stderr. Treat `FFSSW_PARTIAL` as a
+usable owned index with incomplete coverage. Release it even if your application
+rejects partial results. The example accepts an optional ASCII substring.
+Its source in the installed SDK shows paging, copy-buffer growth and cleanup.
+
+See [Linux SDK installation](https://github.com/LuganoPlanB/libffssw/blob/main/docs/linux-sdk.md) for Release and custom layouts,
+@ref folder_guide for reversible names and @ref volume_guide for live roots.
+The Windows CLI and language binding commands below use the Windows SDK.
 
 ## Try it from PowerShell
 
@@ -79,6 +121,13 @@ An @ref ffssw_query keeps your place in the results.
 You can reuse the index for another search or release it as soon as you create
 the query. The query keeps its snapshot alive either way.
 
+Extended queries accept up to 32 terms, each at most 32,767 UTF-16 units.
+Wildcard and regex patterns have a tighter 256-unit limit and a 32,767-unit
+target limit. These limits apply on both platforms. A nonempty term list
+needs a valid term array. Unknown flags, contradictory kind filters and
+invalid reversible Linux inputs return INVALID_ARGUMENT. Buffer-too-small
+copy calls report the required size without changing the destination.
+
 ## Use scoped handles from C++23
 
 Include `<libffssw.hpp>` and link to the same `libffssw::ffssw` target used by
@@ -108,7 +157,7 @@ units that grows on demand. They return a view without the terminator.
 Consume the view before reusing or changing the vector, or copy it to keep
 the text. A failure to grow the vector returns @ref FFSSW_OUT_OF_MEMORY.
 
-The installed `share/libffssw/examples` project includes a standalone
+The installed Windows `share/libffssw/examples` project includes a standalone
 `search_cpp23` example. Configure it with the installed SDK directory as
 `CMAKE_PREFIX_PATH`, build it with C++23, and put the SDK's `bin` directory
 on the runtime path. Run `search_cpp23.exe <absolute folder> <substring>`
@@ -169,13 +218,14 @@ query and index when their scopes end.
 Set `FFSSW_QUERY_WILDCARD` in the options passed to @ref ffssw_query_create_ex.
 Each term matches the entire basename or root-relative path. `*` matches
 zero or more UTF-16 code units and `?` matches one. Neither crosses a path
-separator. In path mode, use either `\` or `/` for the separator. Use a
+separator. Windows path mode accepts either slash direction. Linux recognizes
+only `/` and keeps backslash as data. Use a
 backtick before `*`, `?` or a backtick to match it literally.
 
 An empty pattern matches only empty text. An empty term list permits any text.
 Case-sensitive matching compares UTF-16 code units. Ignore-case mode uses
-Windows ordinal comparison on each code unit. A supplementary character needs
-two `?` tokens. Matching does not normalize Unicode.
+Windows ordinal comparison on each code unit or ASCII-only folding on Linux.
+A supplementary character needs two `?` tokens. Matching does not normalize Unicode.
 
 The query compiles each pattern once. A pattern may contain up to 256 UTF-16
 code units. Embedded NUL, an invalid escape or a longer pattern returns
@@ -203,7 +253,8 @@ edge of the match. `.` matches any one UTF-16 code unit, including a path
 separator. `?`, `*` and `+` repeat the preceding atom zero or one, zero or more,
 and one or more times, respectively. A backslash escapes any of
 `\ . ^ $ ? * + ( ) [ ] { } |`. In a full-path regex, use `\\` to match a
-path separator. An empty regex matches at any position.
+Windows path separator. On Linux, use `/` for the separator. An empty regex
+matches at any position.
 
 The subset accepts sequences of atoms. Grouping, alternation, character
 classes, counted repetitions, stacked quantifiers, shorthand classes,
@@ -225,8 +276,8 @@ never backtracks. The engine is part of the library, with no external dependency
 | Keep a volume index up to date | @ref volume |
 | Save an index or restore it at startup | @ref cache |
 
-If you need to pick up changes without scanning the whole tree again,
-read @ref volume_guide before opening a volume.
+For live updates and their reconciliation costs, read @ref volume_guide
+before opening a volume.
 See @ref source_contract for adapter capabilities and snapshot ownership.
 
 ## How the example reads paths
