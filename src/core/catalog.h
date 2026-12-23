@@ -67,6 +67,10 @@ public:
     std::u16string_view name(EntryId id) const;
     EntryKey key(EntryId id) const { return {entries_.at(id).parent, name(id)}; }
     std::span<const EntryId> ordered_ids() const noexcept { return ordered_ids_; }
+    std::uint64_t logical_storage_bytes() const noexcept {
+        return entries_.size() * sizeof(Entry) + arena_.size() * sizeof(char16_t)
+            + ordered_ids_.size() * sizeof(EntryId);
+    }
 
 private:
     Snapshot(std::vector<Entry> entries, std::u16string arena);

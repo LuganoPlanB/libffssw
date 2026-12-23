@@ -3,6 +3,7 @@
 #include "libffssw.h"
 #include "windows/ntfs/token.h"
 #include <algorithm>
+#include <cstring>
 #include <limits>
 #include <new>
 
@@ -118,6 +119,23 @@ ffssw_path_copy(const ffssw_query *query, ffssw_entry_id id,
     });
 }
 
+extern "C" ffssw_status
+ffssw_name_copy(const ffssw_query *query, ffssw_entry_id id,
+                uint16_t *buffer, size_t capacity, size_t *required) {
+    if (required)
+        *required = 0;
+    if (!query || !required || (!buffer && capacity) || id >= query->snapshot->entries().size())
+        return FFSSW_INVALID_ARGUMENT;
+
+    const auto name = query->snapshot->name(id);
+    *required = name.size() + 1;
+    if (capacity < *required)
+        return FFSSW_BUFFER_TOO_SMALL;
+    std::ranges::copy(name, buffer);
+    buffer[name.size()] = 0;
+    return FFSSW_OK;
+}
+
 extern "C" void ffssw_query_release(ffssw_query *query) {
     delete query;
 }
@@ -156,6 +174,29 @@ ffssw_get_generation(const ffssw_index *index,
         return FFSSW_OK;
     });
 }
+
+extern "C" ffssw_status
+ffssw_get_stats(const ffssw_index *index, ffssw_stats *out) {
+    static_assert(sizeof(ffssw_stats) == FFSSW_STATS_V1_SIZE);
+    if (!index || !out)
+        return FFSSW_INVALID_ARGUMENT;
+    uint32_t size;
+    std::memcpy(&size, out, sizeof(size));
+    if (size < FFSSW_STATS_V1_SIZE)
+        return FFSSW_INVALID_ARGUMENT;
+
+    return boundary([&]() -> ffssw_status {
+        std::lock_guard lock(index->mutex);
+        const auto &snapshot = index->snapshot;
+        if (!snapshot)
+            return FFSSW_INVALID_ARGUMENT;
+        const ffssw_stats stats{size, index->generation.state, index->generation.generation,
+                                snapshot->searchable_entries().size(), snapshot->logical_storage_bytes()};
+        std::memcpy(out, &stats, sizeof(stats));
+        return FFSSW_OK;
+    });
+}
+
 extern "C" ffssw_status ffssw_shutdown(ffssw_index *index) {
     if (!index)
         return FFSSW_INVALID_ARGUMENT;
