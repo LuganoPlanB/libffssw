@@ -9,7 +9,8 @@ namespace ffssw::linux_fs {
 // Names are borrowed for the synchronous call only. The returned token becomes
 // the parent for children. Non-directory objects (including links) are leaves.
 using WalkVisitor = std::function<std::expected<std::size_t, ffssw_status>(
-    std::size_t parent, std::string_view name, const struct stat& metadata)>;
+    std::size_t parent, std::string_view name, const struct stat& metadata,
+    const DirectoryInfo& containing_namespace, std::uint64_t uncertainty)>;
 struct WalkOptions {
     std::size_t max_open_directories{128};
     enum class Operation { metadata, open_directory };

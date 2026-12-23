@@ -15,6 +15,11 @@ using namespace ffssw;
 using namespace ffssw::linux_fs;
 #define CHECK(x) do { if (!(x)) { std::cerr << __LINE__ << ": " #x "\n"; return 1; } } while (false)
 struct Tree { fs::path path; ~Tree() { fs::remove_all(path); } };
+struct GenericProbe : DirectoryProbe {
+    std::expected<long, int> filesystem(int) override { return 0x1234; }
+    std::expected<StatxFields, int> extended(int) override { return std::unexpected(ENOSYS); }
+    std::expected<std::uint32_t, int> flags(int) override { return std::unexpected(ENOTTY); }
+};
 static int descriptors() {
     auto* directory = opendir("/proc/self/fd");
     if (!directory) return -1;
@@ -40,7 +45,9 @@ int main(int argc, char** argv) {
     const std::string raw = "bad-\xff\xc0\\";
     std::ofstream(tree.path / raw).put('x');
     const int before = descriptors(); CHECK(before > 0);
-    TreeSource source(tree.path.string());
+    GenericProbe generic;
+    WalkOptions baseline_options; baseline_options.probe = &generic;
+    TreeSource source(tree.path.string(), baseline_options);
     CHECK(!source.capabilities().incremental && !source.capabilities().resume);
     Cancellation baseline;
     auto result = source.scan(baseline.token());
@@ -55,7 +62,7 @@ int main(int argc, char** argv) {
         by_id[id] = by_id[entry.parent] + (entry.parent ? "/" : "") + *bytes;
         paths[by_id[id]] = id;
         CHECK(entry.identity.scope == snapshot.entries()[1].identity.scope);
-        CHECK(entry.identity.high == 1);
+        CHECK(entry.identity.high == 1); // explicitly known device-only namespace
     }
     for (const auto& path : {std::string("a"), std::string("b"), std::string("a/same"),
              std::string("b/same"), std::string("original"), std::string("alias"), std::string("link"), raw})
