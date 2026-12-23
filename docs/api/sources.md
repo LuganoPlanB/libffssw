@@ -6,16 +6,18 @@ The native Linux fixtures exercise a scan-only `TreeSource` feeding the same
 catalogue and immutable snapshots as the other adapters. Public Linux ABI
 integration is separate. Linux names use reversible surrogate escaping for
 undecodable bytes, retain backslash as data and render relative paths with `/`.
-Each scan assigns a fresh scope and interns exact device namespaces; hard links
-share object keys while retaining separate entry IDs. These are scan-local
+Each scan assigns a fresh scope and interns exact device and verified Btrfs
+subvolume namespaces. Hard links share object keys when their namespace is
+known, retaining separate entry IDs. These are scan-local
 identities, not durable inode references.
 
 The root is resolved component by component with no symlink following and
 search permission on ancestors, then opened for reading. Descendant links and
 special files are indexed as leaves. Traversal crosses visible child mounts;
 each opened directory must match its observed device/inode identity. An alias
-to an ancestor device/inode is conservatively skipped, including bind aliases
-when a mount ID is unavailable. Changed, vanished and inaccessible descendants
+to an ancestor device/inode is conservatively skipped unless both directories
+have verified, distinct subvolume IDs. This includes bind aliases even when
+mount IDs differ. Changed, vanished and inaccessible descendants
 increment skipped coverage. Resource exhaustion and fatal I/O errors fail the
 candidate. A default budget of 128 simultaneously open directories bounds the
 iterative traversal; reaching it fails explicitly rather than truncating paths.
@@ -28,10 +30,18 @@ checks statx identity and returned masks before accepting optional mount IDs or
 attributes, and treats unsupported flags ioctls as unknown. Device changes and
 verified mount IDs identify transitions, including same-device bind mounts.
 Absent fields, permission failures and unsupported probes retain generic
-fstat-based traversal. Unknown filesystem types use that same path. Ext4-family
-and Btrfs classification currently selects no traversal optimization. Disabling
-optional probes preserves visible paths. Probing and descriptors stay outside
-the shared core. Each scan still enumerates the entire selected tree; it makes
+fstat-based traversal. Unknown filesystem types use that same path. Btrfs
+subvolume IDs come from verified statx fields or GET_SUBVOL_INFO on opened
+directories. Ordinary entries inherit the containing directory namespace;
+child directories are resolved before assigning keys. Uncertain namespaces
+are directory-local (and inaccessible or replaced directories are isolated),
+preserving occurrences at the cost of recognizing fewer cross-directory hard
+links. Disabled probes use this conservative path without probing. Ext4-family
+classification selects no traversal optimization. With probes disabled, equal
+device/inode ancestors can conservatively stop descent across a real subvolume
+boundary; the occurrence remains visible and skipped coverage increases.
+Probing and descriptors stay outside the shared core. Each scan enumerates
+the safely traversable selected tree; it makes
 no constant-time startup or durable change-replay claim.
 
 For ext-family directories, a successful flags probe reports casefold as
@@ -46,6 +56,21 @@ listings before and after mutations, and reports casefold-specific coverage
 separately. It never enables casefold or changes directory flags. A directory
 without casefold still exercises names, links and reopening; deterministic
 `ext4_flags` checks cover all hint states and probe failures.
+
+The native `btrfs_probe` and `btrfs_probe_no_features` fixtures always exercise
+simulated subvolume identities, unavailable headers, denied probes and nested
+hard links. `linux_btrfs_fallback` compares native and probe-disabled scans,
+public searches and a second scan with an independent traversal in a private
+tree on every host. `linux_btrfs_live` skips explicitly unless a writable
+`FFSSW_TEST_BTRFS_SCRATCH` CMake path is supplied and verified as Btrfs. It
+creates only ordinary private directories and files. An optional
+`FFSSW_TEST_BTRFS_FIXTURE` path selects prearranged nested subvolumes and
+snapshots; that tree is scanned read-only and never cleaned up by the fixture.
+No test creates or deletes subvolumes or changes snapshot flags. Live reports
+separate statx/ioctl/unknown IDs, observed namespaces, mount boundaries and
+read-only snapshot coverage; absent nested or read-only fixtures remain
+explicit coverage gaps. Generic scans use an independent conservative ancestor
+check and report skipped boundaries separately from full visible traversal.
 
 This guide describes the Windows x64 sources exercised by the current
 development and release checks. The repository also has existing Windows
