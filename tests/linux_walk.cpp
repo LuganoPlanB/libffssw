@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
     const auto compare = [&]() {
         std::vector<std::string> paths{""};
         std::map<std::string, bool> actual;
-        auto result = walk(tree.path.c_str(), [&](std::size_t parent, std::string_view name, const struct stat& st)
+        auto result = walk(tree.path.c_str(), [&](std::size_t parent, std::string_view name, const struct stat& st, const auto&, auto)
             -> std::expected<std::size_t, ffssw_status> {
             auto path = paths.at(parent) + (parent ? "/" : "") + std::string(name);
             actual[path] = S_ISDIR(st.st_mode); paths.push_back(path); return paths.size() - 1;
@@ -62,7 +62,7 @@ int main(int argc, char** argv) {
         return result && *result == 0 && actual == oracle;
     };
     CHECK(compare());
-    WalkVisitor ignore = [](auto, auto, const auto&) -> std::expected<std::size_t, ffssw_status> { return 0; };
+    WalkVisitor ignore = [](auto, auto, const auto&, const auto&, auto) -> std::expected<std::size_t, ffssw_status> { return 0; };
     CHECK(walk((tree.path / deep).c_str(), ignore)); // root longer than PATH_MAX
     auto limited = walk(tree.path.c_str(), ignore, {}, {4});
     CHECK(!limited && limited.error() == FFSSW_IO_ERROR);
@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
     directory("replace"); file("replace/old");
     for (int trial = 0; trial < 20; ++trial) {
         bool replaced = false, escaped = false;
-        auto result = walk(tree.path.c_str(), [&](auto parent, std::string_view name, const auto&)
+        auto result = walk(tree.path.c_str(), [&](auto parent, std::string_view name, const auto&, const auto&, auto)
             -> std::expected<std::size_t, ffssw_status> {
             if (name == "replace" && !replaced) {
                 fs::rename(tree.path / "replace", tree.path / "saved");

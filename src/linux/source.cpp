@@ -1,8 +1,8 @@
 #include "source.h"
 #include "codec.h"
+#include "object_namespace.h"
 #include <atomic>
 #include <limits>
-#include <map>
 #include <new>
 
 namespace ffssw::linux_fs {
@@ -27,19 +27,18 @@ std::expected<SourceSnapshot, ffssw_status> TreeSource::scan(ScanCancellation ca
         auto scan_scope = scope();
         if (!scan_scope) return std::unexpected(scan_scope.error());
         CatalogBuilder builder;
-        // Exact native device values are interned, never truncated or hashed.
-        // Mount aliases keep the same device namespace; optional capability
-        // observations never change generic catalogue identity or paths.
-        std::map<dev_t, std::uint64_t> namespaces;
+        // Intern exact device/subvolume tuples, without lossy packing. Unknown
+        // Btrfs roots get directory-local namespaces rather than aliasing.
+        ObjectNamespaces namespaces;
         static_assert(sizeof(ino_t) <= sizeof(std::uint64_t));
         auto skipped = walk(root_.c_str(), [&](std::size_t parent, std::string_view raw,
-            const struct stat& metadata) -> std::expected<std::size_t, ffssw_status> {
+            const struct stat& metadata, const DirectoryInfo& info,
+            std::uint64_t uncertainty) -> std::expected<std::size_t, ffssw_status> {
             if (cancel.requested()) return std::unexpected(FFSSW_CANCELLED);
             auto name = linux_names::decode(raw);
             if (!name) return std::unexpected(FFSSW_INTERNAL_ERROR);
-            const auto [space, inserted] = namespaces.try_emplace(metadata.st_dev, namespaces.size() + 1);
-            (void)inserted;
-            const BatchEntry entry{{*scan_scope, static_cast<std::uint64_t>(metadata.st_ino), space->second},
+            const auto space = namespaces.intern(metadata.st_dev, info, uncertainty);
+            const BatchEntry entry{{*scan_scope, static_cast<std::uint64_t>(metadata.st_ino), space},
                 *name, S_ISDIR(metadata.st_mode) ? EntryKind::directory : EntryKind::file};
             // name remains owned and valid through this synchronous append.
             auto added = builder.append(static_cast<EntryId>(parent), std::span{&entry, 1}, cancel);
