@@ -1,0 +1,27 @@
+#pragma once
+#include "core/source.h"
+#include "probe.h"
+#include <functional>
+#include <string_view>
+#include <sys/stat.h>
+
+namespace ffssw::linux_fs {
+// Names are borrowed for the synchronous call only. The returned token becomes
+// the parent for children. Non-directory objects (including links) are leaves.
+using WalkVisitor = std::function<std::expected<std::size_t, ffssw_status>(
+    std::size_t parent, std::string_view name, const struct stat& metadata)>;
+struct WalkOptions {
+    std::size_t max_open_directories{128};
+    enum class Operation { metadata, open_directory };
+    // Internal deterministic I/O fault seam; zero performs the native call.
+    std::function<int(Operation, int, std::string_view)> fault;
+    bool optional_probes{true};
+    DirectoryProbe* probe{}; // borrowed; null selects the native implementation
+    std::function<void(int, const DirectoryInfo&, bool mount_transition)> directory;
+};
+// Every root component must be a real directory, not a symlink. Descendants are never followed
+// through symlinks. Each opened directory is pinned and checked against lstat;
+// this is a best-effort view, not an atomic namespace snapshot.
+std::expected<std::uint64_t, ffssw_status> walk(
+    const char* root, const WalkVisitor&, ScanCancellation = {}, WalkOptions = {});
+}
