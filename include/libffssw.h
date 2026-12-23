@@ -13,7 +13,7 @@
 #include <stddef.h>
 
 /** @cond */
-#if defined(FFSSW_STATIC)
+#if defined(FFSSW_STATIC) || !defined(_WIN32)
 #define FFSSW_API
 #elif defined(FFSSW_BUILDING_DLL)
 #define FFSSW_API __declspec(dllexport)
