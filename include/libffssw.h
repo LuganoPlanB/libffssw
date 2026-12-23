@@ -334,7 +334,12 @@ FFSSW_API ffssw_status ffssw_query_create(const ffssw_index *index,
 #define FFSSW_QUERY_FULL_PATH UINT32_C(4) /**< Search the root-relative path. */
 #define FFSSW_QUERY_WILDCARD UINT32_C(8) /**< Match each term as a whole-text wildcard pattern. */
 #define FFSSW_QUERY_REGEX UINT32_C(16) /**< Match each term as a bounded regular expression. */
-#define FFSSW_QUERY_OPTIONS_V1_SIZE UINT32_C(48) /**< Byte size of the version 1 fields. */
+/* Pointer and size_t fields follow the caller's ABI. */
+#if UINTPTR_MAX == UINT32_MAX
+#define FFSSW_QUERY_OPTIONS_V1_SIZE UINT32_C(36)
+#else
+#define FFSSW_QUERY_OPTIONS_V1_SIZE UINT32_C(48)
+#endif
 #define FFSSW_QUERY_AND UINT32_C(0) /**< Every term must match. */
 #define FFSSW_QUERY_OR UINT32_C(1) /**< At least one term must match. */
 #define FFSSW_QUERY_MAX_TERMS UINT32_C(32) /**< Maximum term descriptors per query. */
