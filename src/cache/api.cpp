@@ -1,4 +1,5 @@
 #include "file.h"
+#include "boundary.h"
 #include "root.h"
 #include <optional>
 #include <stdexcept>
@@ -22,17 +23,7 @@ std::optional<std::filesystem::path> path(const uint16_t *p, size_t units) {
         return {};
     return result;
 }
-template <class F> ffssw_status boundary(F &&f) {
-    try {
-        return f();
-    } catch (const std::length_error &) {
-        return FFSSW_INVALID_ARGUMENT;
-    } catch (const std::bad_alloc &) {
-        return FFSSW_OUT_OF_MEMORY;
-    } catch (...) {
-        return FFSSW_INTERNAL_ERROR;
-    }
-}
+using ffssw::cache::boundary;
 } // namespace
 extern "C" ffssw_status ffssw_checkpoint(const ffssw_index *index,
                                                  const uint16_t *p,
