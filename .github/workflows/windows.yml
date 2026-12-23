@@ -8,6 +8,9 @@ on:
       version:
         type: string
         required: true
+      signing_mode:
+        type: string
+        default: unsigned
 
 permissions:
   contents: read
@@ -57,13 +60,29 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $dll = Get-Item out/stage/bin/ffssw.dll
           if ($dll.VersionInfo.ProductVersion -ne $env:VERSION) { throw 'DLL version mismatch' }
+          if ($env:DEFER_PACKAGE -eq 'true') {
+            (Get-FileHash -LiteralPath $dll.FullName -Algorithm SHA256).Hash |
+              Set-Content -Encoding ascii out/signing-sha256
+            return
+          }
           New-Item -ItemType Directory out/assets | Out-Null
           $zip = "libffssw-$env:VERSION-windows-${{ matrix.arch }}.zip"
           Compress-Archive -Path out/stage/* -DestinationPath "out/assets/$zip"
           $hash = (Get-FileHash "out/assets/$zip" -Algorithm SHA256).Hash
           "$hash  $zip" | Set-Content -Encoding ascii "out/assets/${{ matrix.arch }}.sha256"
+        env:
+          DEFER_PACKAGE: ${{ matrix.arch == 'x64' && inputs.signing_mode == 'required' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.config == 'release' && inputs.version != ''
+        if: matrix.arch == 'x64' && matrix.config == 'release' && inputs.signing_mode == 'required'
+        with:
+          name: unsigned-sdk-x64
+          path: |
+            out/stage/
+            out/signing-sha256
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.config == 'release' && inputs.version != '' && (matrix.arch != 'x64' || inputs.signing_mode != 'required')
         with:
           name: windows-${{ matrix.arch }}
           path: out/assets/

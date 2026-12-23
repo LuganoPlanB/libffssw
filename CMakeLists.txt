@@ -76,6 +76,12 @@ target_sources(ffssw PRIVATE src/cache/api.cpp)
 target_link_libraries(ffssw PRIVATE ffssw_cache)
 
 include(CTest)
+if(BUILD_TESTING AND CMAKE_VS_PLATFORM_NAME STREQUAL "x64")
+    add_test(NAME signing_policy COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass
+        -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/signing_policy.ps1" -Dll "$<TARGET_FILE:ffssw>")
+    add_test(NAME signing_package COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass
+        -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/signing_package.ps1" -Dll "$<TARGET_FILE:ffssw>")
+endif()
 option(FFSSW_BUILD_CLI "Build the standalone search CLI" ${BUILD_TESTING})
 if(FFSSW_BUILD_CLI)
     add_executable(ffssw_search examples/cli/search.cpp)

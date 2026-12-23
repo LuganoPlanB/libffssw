@@ -18,7 +18,18 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       number: ${{ steps.first.outputs.number || steps.semver.outputs.nextStrict }}
+      signing_mode: ${{ steps.signing.outputs.mode }}
     steps:
+      - id: signing
+        name: Select the x64 signing policy
+        env:
+          SIGNING_MODE: ${{ vars.FFSSW_AUTHENTICODE }}
+        run: |
+          case "$SIGNING_MODE" in
+            ''|unsigned) echo "mode=unsigned" >> "$GITHUB_OUTPUT" ;;
+            required) echo "mode=required" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Invalid FFSSW_AUTHENTICODE setting" >&2; exit 1 ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -46,9 +57,100 @@ jobs:
     uses: ./.github/workflows/windows.yml
     with:
       version: ${{ needs.version.outputs.number }}
+      signing_mode: ${{ needs.version.outputs.signing_mode }}
+
+  sign:
+    needs: [version, build]
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      needs.version.outputs.signing_mode == 'required'
+    environment: release-signing
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      sha256: ${{ steps.package.outputs.sha256 }}
+    env:
+      SIGNING_MODE: ${{ needs.version.outputs.signing_mode }}
+      SIGNER_SUBJECT: ${{ vars.FFSSW_SIGNER_SUBJECT }}
+      SIGNING_ENDPOINT: ${{ vars.FFSSW_SIGNING_ENDPOINT }}
+      SIGNING_ACCOUNT: ${{ vars.FFSSW_SIGNING_ACCOUNT }}
+      SIGNING_PROFILE: ${{ vars.FFSSW_SIGNING_PROFILE }}
+      AZURE_CLIENT_ID: ${{ vars.FFSSW_AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.FFSSW_AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.FFSSW_AZURE_SUBSCRIPTION_ID }}
+      VERSION: ${{ needs.version.outputs.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-sdk-x64
+          path: out/unsigned
+      - name: Validate release identity and unsigned DLL digest
+        run: |
+          . ./.github/scripts/signing-policy.ps1
+          $expected = (Get-Content -Raw -LiteralPath out/unsigned/signing-sha256).Trim()
+          Assert-SigningRequest -EventName $env:GITHUB_EVENT_NAME -Ref $env:GITHUB_REF `
+            -Mode $env:SIGNING_MODE -ExpectedDigest $expected -Dll out/unsigned/stage/bin/ffssw.dll `
+            -ExpectedSubject $env:SIGNER_SUBJECT -Endpoint $env:SIGNING_ENDPOINT `
+            -Account $env:SIGNING_ACCOUNT -Profile $env:SIGNING_PROFILE `
+            -ClientId $env:AZURE_CLIENT_ID -TenantId $env:AZURE_TENANT_ID -SubscriptionId $env:AZURE_SUBSCRIPTION_ID
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
+        with:
+          endpoint: ${{ env.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ env.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ env.SIGNING_PROFILE }}
+          files: ${{ github.workspace }}/out/unsigned/stage/bin/ffssw.dll
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          cache-dependencies: false
+      - id: package
+        name: Verify the signed DLL and package the x64 SDK
+        run: |
+          . ./.github/scripts/signing-package.ps1
+          $signtool = Get-ChildItem -LiteralPath "${env:ProgramFiles(x86)}/Windows Kits/10/bin" -Directory |
+            Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } |
+            Sort-Object { [version] $_.Name } -Descending |
+            ForEach-Object { Join-Path $_.FullName 'x64/signtool.exe' } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+            Select-Object -First 1
+          if (!$signtool) { throw 'Windows SDK SignTool was not found.' }
+          $verify = {
+            param($Dll)
+            $signature = Get-AuthenticodeSignature -LiteralPath $Dll
+            Assert-AuthenticodeResult -Signature $signature -ExpectedSubject $env:SIGNER_SUBJECT
+            & $signtool verify /pa /all /tw /v $Dll | Out-Host
+            if ($LASTEXITCODE) { throw 'SignTool rejected the signer chain or timestamp.' }
+          }
+          New-Item -ItemType Directory out/assets | Out-Null
+          $zip = "libffssw-$env:VERSION-windows-x64.zip"
+          $hash = New-VerifiedSdkArchive -Stage out/unsigned/stage -Zip "out/assets/$zip" -VerifySignature $verify
+          "$hash  $zip" | Set-Content -Encoding ascii out/assets/x64.sha256
+          "sha256=$hash" | Add-Content -Encoding utf8 -LiteralPath $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64
+          path: out/assets/
+          if-no-files-found: error
 
   publish:
-    needs: [version, build]
+    needs: [version, build, sign]
+    if: >-
+      !cancelled() && needs.version.result == 'success' && needs.build.result == 'success' &&
+      ((needs.version.outputs.signing_mode == 'unsigned' && needs.sign.result == 'skipped') ||
+       (needs.version.outputs.signing_mode == 'required' && needs.sign.result == 'success'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -61,8 +163,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.number }}
+          SIGNING_MODE: ${{ needs.version.outputs.signing_mode }}
+          SIGNED_SHA256: ${{ needs.sign.outputs.sha256 }}
         run: |
-          cat x64.sha256 arm64.sha256 > SHA256SUMS.txt
+          if [[ "$SIGNING_MODE" == required ]]; then
+            [[ "$SIGNED_SHA256" =~ ^[[:xdigit:]]{64}$ ]] || exit 1
+            printf '%s  %s\n' "$SIGNED_SHA256" "libffssw-$VERSION-windows-x64.zip" | sha256sum --check -
+          fi
+          sed 's/\r$//' x64.sha256 arm64.sha256 > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
           gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "libffssw $VERSION" --generate-notes \
