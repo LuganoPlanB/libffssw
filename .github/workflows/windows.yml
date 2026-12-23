@@ -39,7 +39,9 @@ jobs:
       - name: Configure native MSVC
         run: |
           if ($env:RUNNER_ARCH -ne '${{ matrix.arch }}') { throw 'Unexpected runner architecture' }
-          cmake --preset $env:PRESET "-DFFSSW_VERSION=$env:VERSION"
+          $cmakeArgs = @("--preset", $env:PRESET, "-DFFSSW_VERSION=$env:VERSION")
+          if ($env:RUNNER_ARCH -eq 'x64') { $cmakeArgs += '-DFFSSW_REQUIRE_LANGUAGE_EXAMPLES=ON' }
+          cmake @cmakeArgs
       - name: Build
         run: cmake --build --preset $env:PRESET --parallel 3 --verbose
       - name: Acquire pinned v0.2.1 SDK

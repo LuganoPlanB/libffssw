@@ -114,6 +114,56 @@ The installed `share/libffssw/examples` project includes a standalone
 on the runtime path. Run `search_cpp23.exe <absolute folder> <substring>`
 to write matching relative paths as UTF-8.
 
+## Search from Python with ctypes
+
+Use the [Python source](https://github.com/LuganoPlanB/libffssw/blob/main/examples/python/search.py)
+with x64 Python 3.8 or later and the extracted Windows x64 SDK. The first
+argument names the SDK directory that contains `bin/ffssw.dll`.
+
+~~~{.powershell}
+python .\search.py C:\sdk C:\data needle
+~~~
+
+The script loads the DLL by absolute path. Its DLL search includes the SDK's
+`bin` directory and the Windows system directory. It passes lengths in UTF-16
+code units and writes matching basenames as UTF-8. An empty result exits
+successfully. A native error prints the operation, status name and code to
+standard error. The script releases the query and index before exiting, even
+when a native call fails.
+
+## Search from Rust
+
+Use Developer PowerShell for Visual Studio and a Windows x64 MSVC Rust
+toolchain (Rust 1.79 or later) to compile the
+[Rust source](https://github.com/LuganoPlanB/libffssw/blob/main/examples/rust/search.rs).
+Point the linker to the extracted SDK's `lib` directory and add its `bin`
+directory to the DLL search path for the current PowerShell session.
+
+~~~{.powershell}
+rustc --edition 2021 --target x86_64-pc-windows-msvc -L "native=C:\sdk\lib" -o search.exe search.rs
+$env:PATH = "C:\sdk\bin;$env:PATH"
+.\search.exe C:\data needle
+~~~
+
+The program writes UTF-8 basenames and prints native failures to standard
+error. Rust drops each handle when its owner goes out of scope. The query
+keeps its snapshot after the index is dropped.
+
+## Search from C# with P/Invoke
+
+Use the x64 .NET 10 SDK to run the
+[C# project](https://github.com/LuganoPlanB/libffssw/tree/main/examples/dotnet).
+Pass the extracted x64 libffssw SDK directory as the first argument.
+
+~~~{.powershell}
+dotnet run --project .\Search.csproj -- C:\sdk C:\data needle
+~~~
+
+The program loads `bin/ffssw.dll` by absolute path, writes UTF-8 basenames,
+and reports native failures on standard error. P/Invoke passes the UTF-16
+strings and pointer-sized lengths to the C ABI. `SafeHandle` releases the
+query and index when their scopes end.
+
 ## Search with wildcards
 
 Set `FFSSW_QUERY_WILDCARD` in the options passed to @ref ffssw_query_create_ex.
