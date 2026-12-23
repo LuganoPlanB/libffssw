@@ -76,6 +76,13 @@ target_sources(ffssw PRIVATE src/cache/api.cpp)
 target_link_libraries(ffssw PRIVATE ffssw_cache)
 
 include(CTest)
+option(FFSSW_BUILD_CLI "Build the standalone search CLI" ${BUILD_TESTING})
+if(FFSSW_BUILD_CLI)
+    add_executable(ffssw_search examples/cli/search.cpp)
+    target_compile_features(ffssw_search PRIVATE cxx_std_23)
+    set_target_properties(ffssw_search PROPERTIES CXX_EXTENSIONS OFF)
+    target_link_libraries(ffssw_search PRIVATE ffssw)
+endif()
 if(BUILD_TESTING)
     add_library(ffssw_trigram STATIC bench/trigram_index.cpp)
     target_include_directories(ffssw_trigram PUBLIC bench)
@@ -371,6 +378,23 @@ if(BUILD_TESTING)
 
     get_filename_component(linker_directory "${CMAKE_LINKER}" DIRECTORY)
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    if(TARGET ffssw_search)
+        add_test(NAME cli_search COMMAND Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_search.py"
+            "$<TARGET_FILE:ffssw_search>" "$<TARGET_FILE:ffssw>" "${FFSSW_PACKAGE_TEST_ROOT}")
+        set_tests_properties(cli_search PROPERTIES TIMEOUT 30)
+        if(CMAKE_VS_PLATFORM_NAME STREQUAL "x64")
+            add_test(NAME cli_installed COMMAND Python3::Interpreter
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_installed.py"
+                "--cmake=${CMAKE_COMMAND}" "--build=${CMAKE_CURRENT_BINARY_DIR}"
+                "--config=$<CONFIG>" "--source=${CMAKE_CURRENT_SOURCE_DIR}/examples/cli"
+                "--test-root=${FFSSW_PACKAGE_TEST_ROOT}" "--generator=${CMAKE_GENERATOR}"
+                "--platform=${CMAKE_VS_PLATFORM_NAME}"
+                "--generator-instance=${CMAKE_GENERATOR_INSTANCE}"
+                "--generator-toolset=${CMAKE_GENERATOR_TOOLSET}")
+            set_tests_properties(cli_installed PROPERTIES TIMEOUT 120)
+        endif()
+    endif()
     add_test(NAME bench_compare COMMAND Python3::Interpreter
         "${CMAKE_CURRENT_SOURCE_DIR}/bench/compare.py" --self-test $<TARGET_FILE:ffssw_measure>)
     set_tests_properties(bench_compare PROPERTIES TIMEOUT 120)
