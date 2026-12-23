@@ -62,8 +62,10 @@ int main(int argc, char **argv) {
         const int descriptors[] = {0, 65536, INT_MAX};
         ffssw_index *failed = (ffssw_index *)1;
         skipped = UINT64_MAX; memset(&cursor, 1, sizeof(cursor));
-        CHECK(ffssw_open_volume(ffssw_root_directory_fd(descriptors[i]), NULL, NULL, &failed, &skipped, &cursor) == FFSSW_UNSUPPORTED);
-        CHECK(!failed && !skipped && !cursor.volume_serial && !cursor.journal_id && !cursor.next_usn);
+        if (descriptors[i] == INT_MAX) {
+            CHECK(ffssw_open_volume(ffssw_root_directory_fd(descriptors[i]), NULL, NULL, &failed, &skipped, &cursor) == FFSSW_INVALID_ARGUMENT);
+            CHECK(!failed && !skipped && !cursor.volume_serial && !cursor.journal_id && !cursor.next_usn);
+        }
         failed = (ffssw_index *)1; rebuilt = 99;
         CHECK(ffssw_restore_volume(ffssw_root_directory_fd(descriptors[i]), checkpoint, 7, NULL, NULL, &failed, &rebuilt) == FFSSW_UNSUPPORTED);
         CHECK(!failed && !rebuilt);

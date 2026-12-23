@@ -3,8 +3,11 @@
 ## Linux internal tree source
 
 The native Linux fixtures exercise a scan-only `TreeSource` feeding the same
-catalogue and immutable snapshots as the other adapters. Public Linux ABI
-integration is separate. Linux names use reversible surrogate escaping for
+catalogue and immutable snapshots as the other adapters. The ABI 2 live-root
+adapter retains a private close-on-exec reference to the caller's directory
+and wraps that same tree source. Each scan opens dot independently, preserving
+the borrowed descriptor's offset and the selected directory across renames.
+Linux names use reversible surrogate escaping for
 undecodable bytes, retain backslash as data and render relative paths with `/`.
 Each scan assigns a fresh scope and interns exact device and verified Btrfs
 subvolume namespaces. Hard links share object keys when their namespace is
@@ -43,6 +46,21 @@ boundary; the occurrence remains visible and skipped coverage increases.
 Probing and descriptors stay outside the shared core. Each scan enumerates
 the safely traversable selected tree; it makes
 no constant-time startup or durable change-replay claim.
+
+Live refresh performs a complete visible-tree reconciliation, including when
+no watch facility is available. Rebuild uses the same scan. Opaque process-local
+tokens contain a source identity, a lifetime epoch and a unique candidate
+revision; they are installed only by successful core publication. Foreign
+source/epoch tokens require rebuild. Resume is disabled: these tokens provide
+no recovery continuity after restart. Each successful refresh can advance the
+generation even if names have not changed. Failed or cancelled candidates leave
+the installed snapshot, token and skipped count intact, and mark freshness
+according to the shared publication rules. A successful partial scan installs
+its own skipped count; a subsequent complete scan clears it. Shutdown cancels
+and waits for an active writer while existing queries retain their snapshots.
+The folder entry point continues to create a static snapshot without a retained
+source. `linux_publication` exercises these rules against independent listings,
+including repeated delivery, gaps, cancellation and shutdown during a blocked scan.
 
 For ext-family directories, a successful flags probe reports casefold as
 enabled or disabled; unavailable definitions, unsupported ioctls and probe
