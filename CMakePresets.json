@@ -14,13 +14,26 @@
       "binaryDir": "${sourceDir}/out/build/${presetName}"
     },
     { "name": "debug-arm64", "inherits": "debug", "architecture": "ARM64" },
-    { "name": "release-arm64", "inherits": "release", "architecture": "ARM64" }
+    { "name": "release-arm64", "inherits": "release", "architecture": "ARM64" },
+    {
+      "name": "linux-debug",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "BUILD_TESTING": "ON" }
+    },
+    {
+      "name": "linux-release", "inherits": "linux-debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "BUILD_TESTING": "OFF" }
+    }
   ],
   "buildPresets": [
     { "name": "debug", "configurePreset": "debug", "configuration": "Debug" },
     { "name": "release", "configurePreset": "release", "configuration": "Release" },
     { "name": "debug-arm64", "inherits": "debug", "configurePreset": "debug-arm64" },
-    { "name": "release-arm64", "inherits": "release", "configurePreset": "release-arm64" }
+    { "name": "release-arm64", "inherits": "release", "configurePreset": "release-arm64" },
+    { "name": "linux-debug", "configurePreset": "linux-debug" },
+    { "name": "linux-release", "configurePreset": "linux-release" }
   ],
   "testPresets": [
     {
@@ -34,6 +47,11 @@
       "output": { "outputOnFailure": true }
     },
     { "name": "debug-arm64", "inherits": "debug", "configurePreset": "debug-arm64" },
-    { "name": "release-arm64", "inherits": "release", "configurePreset": "release-arm64" }
+    { "name": "release-arm64", "inherits": "release", "configurePreset": "release-arm64" },
+    {
+      "name": "linux-debug", "configurePreset": "linux-debug",
+      "execution": { "noTestsAction": "error" },
+      "output": { "outputOnFailure": true }
+    }
   ]
 }
