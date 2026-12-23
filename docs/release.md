@@ -140,3 +140,46 @@ Each release includes two SDK ZIPs and a SHA-256 checksum file. Extract
 the matching source archive at the tag. See the
 [benchmark guide](https://github.com/LuganoPlanB/libffssw/blob/main/docs/performance.md)
 for the machine, compiler settings and limits of the published measurements.
+
+### Activate x64 Authenticode signing
+
+Releases use the existing unsigned package flow until a repository
+administrator sets `FFSSW_AUTHENTICODE` to `required`. This setting
+requires signing for x64. ARM64 follows the existing unsigned package flow.
+
+Before enabling it, create the `release-signing` GitHub environment.
+Allow deployments from the `main` branch only, require independent
+review and disable bypass of protection rules. Configure a dedicated
+Azure Artifact Signing certificate profile and give the federated
+application signing access to that profile. Bind the Azure OIDC credential
+to the repository and the `release-signing` environment so pull requests
+and other jobs cannot exchange their tokens for signing credentials.
+
+Set the following variables in the protected environment.
+
+| Variables | Values |
+| --- | --- |
+| `FFSSW_AZURE_CLIENT_ID`, `FFSSW_AZURE_TENANT_ID`, `FFSSW_AZURE_SUBSCRIPTION_ID` | Azure application, tenant and subscription IDs |
+| `FFSSW_SIGNING_ENDPOINT`, `FFSSW_SIGNING_ACCOUNT`, `FFSSW_SIGNING_PROFILE` | Artifact Signing endpoint, account and certificate profile |
+| `FFSSW_SIGNER_SUBJECT` | Exact signing certificate subject as returned by PowerShell, including all distinguished-name fields |
+
+The protected job checks the unsigned DLL's SHA-256 digest before requesting
+signing authority. It uses SHA-256 for the signature and the RFC 3161
+timestamp. Windows Authenticode and SignTool check the signer, trusted
+chain and timestamp both before making the SDK ZIP and after extracting
+it. The publish job independently compares the downloaded x64 ZIP with
+the digest from the sign job before creating `SHA256SUMS.txt`. A missing
+identity, signature, timestamp or matching package blocks a required
+release.
+
+Run `ctest --preset release -R '^signing_(policy|package)$'` after building
+to check the release policy and package failure cases locally. To exercise
+the package test with a real temporary signature, provide the paths to
+local OpenSSL and osslsigncode executables.
+
+```powershell
+pwsh -NoProfile -File tests/signing_package.ps1 -Dll out/build/release/Release/ffssw.dll -OpenSsl (Get-Command openssl).Source -OsslSignCode (Get-Command osslsigncode).Source
+```
+
+The offline test uses a temporary certificate, an isolated trust file and
+a mocked timestamp.
