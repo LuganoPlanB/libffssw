@@ -6,7 +6,15 @@
 #include <optional>
 
 namespace ffssw {
-template <typename CasePolicy>
+// Default preserves the existing backslash path and wildcard semantics.
+struct BackslashSeparators {
+    static constexpr bool is_separator(char16_t unit) { return unit == u'\\'; }
+    static constexpr char16_t normalize(char16_t unit, bool path) {
+        return path && unit == u'/' ? u'\\' : unit;
+    }
+};
+
+template <typename CasePolicy, typename Separators = BackslashSeparators>
 class BasicPatternMatcher {
 public:
     static constexpr std::size_t max_pattern_units = 256;
@@ -37,8 +45,7 @@ public:
                 if (unit != u'*' && unit != u'?' && unit != u'`')
                     return std::nullopt;
             }
-            if (path && unit == u'/')
-                unit = u'\\';
+            unit = Separators::normalize(unit, path);
             pattern.atoms_.push_back({AtomKind::literal, Repetition::once, unit});
         }
         return pattern;
@@ -158,7 +165,7 @@ private:
         if (atom.kind == AtomKind::any)
             return true;
         if (atom.kind == AtomKind::non_separator)
-            return unit != u'\\';
+            return !Separators::is_separator(unit);
         if (unit == atom.unit || mode_ == MatchMode::exact)
             return unit == atom.unit;
         return CasePolicy::equal({&unit, 1}, {&atom.unit, 1});
