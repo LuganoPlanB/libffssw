@@ -18,6 +18,7 @@ std::expected<PathCopy, CatalogError> copy_windows_path(
     const Snapshot& snapshot, EntryId id, std::span<std::uint16_t> buffer);
 
 std::expected<std::u16string_view, CatalogError> render_windows_path(
-    const Snapshot& snapshot, EntryId id, std::u16string& scratch);
+    const Snapshot& snapshot, EntryId id, std::u16string& scratch,
+    std::size_t max_units = std::numeric_limits<std::size_t>::max());
 }
 #endif

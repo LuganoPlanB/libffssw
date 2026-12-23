@@ -33,6 +33,56 @@ An @ref ffssw_query keeps your place in the results.
 You can reuse the index for another search or release it as soon as you create
 the query. The query keeps its snapshot alive either way.
 
+## Search with wildcards
+
+Set `FFSSW_QUERY_WILDCARD` in the options passed to @ref ffssw_query_create_ex.
+Each term matches the entire basename or root-relative path. `*` matches
+zero or more UTF-16 code units and `?` matches one. Neither crosses a path
+separator. In path mode, use either `\` or `/` for the separator. Use a
+backtick before `*`, `?` or a backtick to match it literally.
+
+An empty pattern matches only empty text. An empty term list permits any text.
+Case-sensitive matching compares UTF-16 code units. Ignore-case mode uses
+Windows ordinal comparison on each code unit. A supplementary character needs
+two `?` tokens. Matching does not normalize Unicode.
+
+The query compiles each pattern once. A pattern may contain up to 256 UTF-16
+code units. Embedded NUL, an invalid escape or a longer pattern returns
+@ref FFSSW_INVALID_ARGUMENT at creation. Matching takes at most the pattern
+length times the target length in steps, with no backtracking. A target longer
+than 32,767 UTF-16 code units returns @ref FFSSW_INVALID_ARGUMENT from
+@ref ffssw_query_next with zero results. Cancellation is checked during matching.
+
+## Search with regular expressions
+
+Regular expressions are enabled at build time with the CMake option
+`FFSSW_ENABLE_REGEX`. The default build returns @ref FFSSW_UNSUPPORTED for
+`FFSSW_QUERY_REGEX`. To build and test an enabled Windows x64 Release SDK in
+a separate directory, run these commands from the repository root.
+
+~~~{.powershell}
+cmake --preset release -B out/build/release-regex -DFFSSW_ENABLE_REGEX=ON
+cmake --build out/build/release-regex --config Release
+ctest --test-dir out/build/release-regex -C Release --output-on-failure --no-tests=error
+~~~
+
+Set `FFSSW_QUERY_REGEX` in the options passed to @ref ffssw_query_create_ex.
+Each term matches a substring. `^` at the start and `$` at the end anchor that
+edge of the match. `.` matches any one UTF-16 code unit, including a path
+separator. `?`, `*` and `+` repeat the preceding atom zero or one, zero or more,
+and one or more times, respectively. A backslash escapes any of
+`\ . ^ $ ? * + ( ) [ ] { } |`. In a full-path regex, use `\\` to match a
+path separator. An empty regex matches at any position.
+
+The subset accepts sequences of atoms. Grouping, alternation, character
+classes, counted repetitions, stacked quantifiers, shorthand classes,
+lookaround and backreferences return @ref FFSSW_INVALID_ARGUMENT. Wildcard
+and regex flags are mutually exclusive. Regex uses the same case rules as
+wildcards and the same limits of 256 UTF-16 units per pattern and 32,767 per
+target. Compilation takes a single pass through the pattern. Evaluation uses
+one state per atom, checks cancellation for every target code unit, and
+never backtracks. The engine is part of the library, with no external dependency.
+
 ## API reference
 
 | What do you want to do? | Reference |

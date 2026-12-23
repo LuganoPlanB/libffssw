@@ -6,7 +6,7 @@
 
 namespace ffssw {
 enum class MatchMode { exact, ordinal_ignore_case };
-enum class MatchError { invalid_mode, term_too_long, comparison_failed };
+enum class MatchError { invalid_mode, term_too_long, comparison_failed, cancelled, target_too_long };
 
 // Literal basename substring. Case-insensitive policies compare fixed-size
 // windows in the source's native units. Empty terms match every entry.

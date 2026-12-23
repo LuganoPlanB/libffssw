@@ -276,32 +276,35 @@ FFSSW_API ffssw_status ffssw_query_create(const ffssw_index *index,
 #define FFSSW_QUERY_FILES_ONLY UINT32_C(1) /**< Require a known file kind. */
 #define FFSSW_QUERY_DIRECTORIES_ONLY UINT32_C(2) /**< Require a known directory kind. */
 #define FFSSW_QUERY_FULL_PATH UINT32_C(4) /**< Search the root-relative path. */
+#define FFSSW_QUERY_WILDCARD UINT32_C(8) /**< Match each term as a whole-text wildcard pattern. */
+#define FFSSW_QUERY_REGEX UINT32_C(16) /**< Match each term as a bounded regular expression. */
 #define FFSSW_QUERY_OPTIONS_V1_SIZE UINT32_C(48) /**< Byte size of the version 1 fields. */
 #define FFSSW_QUERY_AND UINT32_C(0) /**< Every term must match. */
 #define FFSSW_QUERY_OR UINT32_C(1) /**< At least one term must match. */
 #define FFSSW_QUERY_MAX_TERMS UINT32_C(32) /**< Maximum term descriptors per query. */
 #define FFSSW_QUERY_MAX_TERM_UNITS UINT32_C(32767) /**< Maximum UTF-16 units per term. */
+#define FFSSW_QUERY_MAX_PATTERN_UNITS UINT32_C(256) /**< Maximum UTF-16 units per pattern. */
 
-/** One borrowed UTF-16 literal. An empty term matches every target. */
+/** One borrowed UTF-16 term. The query flags select the interpretation. */
 typedef struct ffssw_query_term {
-    const uint16_t *text; /**< Literal substring. May be NULL if units is zero. */
+    const uint16_t *text; /**< Literal substring or pattern. May be NULL if units is zero. */
     size_t units; /**< Number of UTF-16 units, excluding any terminator. */
 } ffssw_query_term;
 
-/** Options for combining literal substrings with optional filters. */
+/** Options for combining search terms with optional filters. */
 typedef struct ffssw_query_options {
     uint32_t size; /**< Set to the available byte size. */
     uint32_t flags; /**< Combine FFSSW_QUERY_* flags with bitwise OR. */
     uint32_t mode; /**< FFSSW_MATCH_EXACT or FFSSW_MATCH_IGNORE_CASE. */
     uint32_t reserved; /**< Set to zero. */
-    const ffssw_query_term *terms; /**< Borrowed array of literal terms. */
+    const ffssw_query_term *terms; /**< Borrowed array of terms. */
     uint32_t term_count; /**< Number of terms, up to FFSSW_QUERY_MAX_TERMS. */
     uint32_t combination; /**< FFSSW_QUERY_AND or FFSSW_QUERY_OR. */
     const uint16_t *extension; /**< Borrowed final extension, without the dot. */
     size_t extension_units; /**< UTF-16 units. Zero disables extension filtering. */
 } ffssw_query_options;
 
-/** @brief Combine literal terms with optional kind, extension and path filters.
+/** @brief Combine search terms with optional kind, extension and path filters.
  *
  * A kind filter excludes unknown kinds. Without a kind filter, all searchable
  * kinds qualify. The synthetic root never qualifies. The final extension is the
@@ -312,9 +315,24 @@ typedef struct ffssw_query_options {
  * With FFSSW_QUERY_FULL_PATH each term is matched against the path returned by
  * ffssw_path_copy(), with backslashes and without a drive or root prefix.
  * The case mode applies to term and extension comparison. An empty term list
- * imposes no text constraint in either combination mode. An empty term matches
- * every target, so it always satisfies an OR group. Repeated terms do not
+ * imposes no text constraint in either combination mode. An empty literal term
+ * matches every target, so it always satisfies an OR group. Repeated terms do not
  * repeat results. The cursor preserves the snapshot's normal result order.
+ *
+ * With FFSSW_QUERY_WILDCARD, each term matches the entire target. `*` matches
+ * zero or more UTF-16 code units and `?` matches one. Neither crosses a path
+ * separator. In path mode `\` and `/` both match the path separator. A
+ * backtick escapes `*`, `?` or another backtick. An empty pattern matches
+ * only empty text. The case mode applies to single code units in patterns.
+ * Invalid escapes, embedded NUL and lengths over FFSSW_QUERY_MAX_PATTERN_UNITS
+ * are invalid. Matching checks cancellation and uses no backtracking.
+ *
+ * With FFSSW_QUERY_REGEX, each term matches a substring. The subset accepts
+ * literals, `.` for any UTF-16 code unit, `?`, `*` and `+` after an atom, and
+ * `^` and `$` anchors at the start and end. Use a backslash to escape regex
+ * punctuation. Regex and wildcards use the same pattern limits and case rules.
+ * These flags are mutually exclusive. Builds without FFSSW_ENABLE_REGEX return
+ * FFSSW_UNSUPPORTED for regex. See the API guide for the full subset.
  *
  * Keep the options, term descriptors and strings readable until this call
  * returns. The query owns the copies it needs. Cancel with ffssw_query_cancel().
@@ -335,6 +353,8 @@ FFSSW_API ffssw_status ffssw_query_create_ex(const ffssw_index *index,
  * Ignore buffer contents on error. Do not overlap reads or path copies on the same query. Separate queries may read concurrently.
  * If an extended query returns FFSSW_OUT_OF_MEMORY while reading a page, a
  * retry starts at the same cursor position. A cancelled query cannot resume.
+ * Pattern queries return FFSSW_INVALID_ARGUMENT with zero written if a
+ * target to match exceeds FFSSW_QUERY_MAX_TERM_UNITS UTF-16 code units.
  *
  * @param[in,out] query Single-reader cursor.
  * @param[out] ids Caller-owned ID array.

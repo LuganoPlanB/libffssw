@@ -34,13 +34,13 @@ std::expected<PathCopy, CatalogError> copy_windows_path(
 }
 
 std::expected<std::u16string_view, CatalogError> render_windows_path(
-    const Snapshot& snapshot, EntryId id, std::u16string& scratch) {
-    const auto path = copy_path<WindowsPath>(snapshot, id, std::span{scratch});
+    const Snapshot& snapshot, EntryId id, std::u16string& scratch, std::size_t max_units) {
+    const auto path = copy_path<WindowsPath>(snapshot, id, std::span{scratch}, max_units);
     if (!path)
         return std::unexpected(path.error());
     if (!path->copied) {
         scratch.resize(path->required);
-        const auto copied = copy_path<WindowsPath>(snapshot, id, std::span{scratch});
+        const auto copied = copy_path<WindowsPath>(snapshot, id, std::span{scratch}, max_units);
         if (!copied)
             return std::unexpected(copied.error());
     }

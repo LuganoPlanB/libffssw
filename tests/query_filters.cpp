@@ -118,7 +118,7 @@ void check_invalid(const ffssw_index &index) {
     auto options = valid;
     options.flags = FFSSW_QUERY_FILES_ONLY | FFSSW_QUERY_DIRECTORIES_ONLY;
     invalid(&options);
-    options.flags = 8;
+    options.flags = UINT32_C(0x80000000);
     invalid(&options);
     options = valid;
     options.mode = 2;
