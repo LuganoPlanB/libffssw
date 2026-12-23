@@ -1,4 +1,5 @@
 #include "walk.h"
+#include "object_namespace.h"
 #include <cerrno>
 #include <dirent.h>
 #include <fcntl.h>
@@ -33,7 +34,7 @@ bool fatal(int value) { return value == EMFILE || value == ENFILE || value == EN
 bool same(const struct stat& a, const struct stat& b) {
     return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
 }
-struct Frame { Directory directory; struct stat metadata; std::size_t parent; DirectoryInfo info; };
+struct Frame { Directory directory; struct stat metadata; std::size_t parent; DirectoryInfo info; std::uint64_t uncertainty; };
 std::expected<int, ffssw_status> open_root(std::string_view path) {
     constexpr int flags = O_PATH | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW;
     Fd current(retry([&] { return ::open(path.front() == '/' ? "/" : ".", flags); }));
@@ -72,8 +73,9 @@ std::expected<std::uint64_t, ffssw_status> walk(const char* root,
         if (retry([&] { return ::fstat(fd.value, &root_stat); }) < 0)
             return std::unexpected(error(errno));
         const auto inspect = [&](int descriptor, const struct stat& metadata) {
-            return options.optional_probes ? inspect_directory(descriptor, metadata,
-                options.probe ? *options.probe : native_directory_probe()) : DirectoryInfo{};
+            if (options.optional_probes) return inspect_directory(descriptor, metadata,
+                options.probe ? *options.probe : native_directory_probe());
+            return DirectoryInfo{};
         };
         auto root_info = inspect(fd.value, root_stat);
         if (options.directory) options.directory(fd.value, root_info, false);
@@ -81,7 +83,8 @@ std::expected<std::uint64_t, ffssw_status> walk(const char* root,
         if (!directory) return std::unexpected(error(errno));
         fd.release();
         std::vector<Frame> stack;
-        stack.push_back({std::move(directory), root_stat, 0, root_info});
+        std::uint64_t uncertainty = 1;
+        stack.push_back({std::move(directory), root_stat, 0, root_info, uncertainty});
         std::uint64_t skipped{};
         while (!stack.empty()) {
             if (cancel.requested()) return std::unexpected(FFSSW_CANCELLED);
@@ -109,9 +112,14 @@ std::expected<std::uint64_t, ffssw_status> walk(const char* root,
                 if (fatal(errno)) return std::unexpected(error(errno));
                 ++skipped; continue;
             }
-            auto token = visitor(current.parent, name, metadata);
-            if (!token) return std::unexpected(token.error());
-            if (!S_ISDIR(metadata.st_mode)) continue;
+            const auto visit = [&](const DirectoryInfo& info, std::uint64_t unknown) {
+                return visitor(current.parent, name, metadata, info, unknown);
+            };
+            if (!S_ISDIR(metadata.st_mode)) {
+                auto token = visit(current.info, current.uncertainty);
+                if (!token) return std::unexpected(token.error());
+                continue;
+            }
             if (stack.size() >= options.max_open_directories)
                 return std::unexpected(FFSSW_IO_ERROR);
             const int open_error = fault(WalkOptions::Operation::open_directory);
@@ -120,21 +128,34 @@ std::expected<std::uint64_t, ffssw_status> walk(const char* root,
             if (child.value < 0) {
                 if (open_error) errno = open_error;
                 if (fatal(errno)) return std::unexpected(error(errno));
+                DirectoryInfo unknown;
+                auto token = visit(unknown, ++uncertainty);
+                if (!token) return std::unexpected(token.error());
                 ++skipped; continue;
             }
             struct stat opened{};
             if (retry([&] { return ::fstat(child.value, &opened); }) < 0)
                 return std::unexpected(error(errno));
+            auto info = same(metadata, opened) ? inspect(child.value, opened) : DirectoryInfo{};
+            const auto child_uncertainty = ++uncertainty;
+            auto token = visit(info, child_uncertainty);
+            if (!token) return std::unexpected(token.error());
+            struct stat after_visit{};
+            if (retry([&] { return ::fstatat(parent_fd, entry->d_name, &after_visit, AT_SYMLINK_NOFOLLOW); }) < 0) {
+                if (fatal(errno)) return std::unexpected(error(errno));
+                ++skipped; continue;
+            }
+            if (!same(metadata, after_visit)) { ++skipped; continue; }
             bool cycle = false;
-            for (const auto& ancestor : stack) if (same(ancestor.metadata, opened)) cycle = true;
+            for (const auto& ancestor : stack)
+                if (possible_directory_alias(ancestor.metadata, ancestor.info, opened, info)) cycle = true;
             if (!same(metadata, opened) || cycle) { ++skipped; continue; }
-            auto info = inspect(child.value, opened);
             const bool transition = mount_transition(current.metadata, current.info, opened, info);
             if (options.directory) options.directory(child.value, info, transition);
             Directory next(::fdopendir(child.value));
             if (!next) return std::unexpected(error(errno));
             child.release();
-            stack.push_back({std::move(next), opened, *token, info});
+            stack.push_back({std::move(next), opened, *token, info, child_uncertainty});
         }
         if (cancel.requested()) return std::unexpected(FFSSW_CANCELLED);
         return skipped;

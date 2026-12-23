@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <cerrno>
 #include <expected>
 #include <optional>
 #include <sys/stat.h>
@@ -10,6 +11,7 @@ struct StatxFields {
     std::uint64_t inode{}, mount_id{}, attributes{}, attributes_mask{};
     std::uint32_t device_major{}, device_minor{};
     std::uint16_t mode{};
+    std::optional<std::uint64_t> subvolume;
 };
 // Errors are captured errno values. Missing optional capabilities never fail
 // the generic scan. Implementations borrow descriptors only for each call.
@@ -18,14 +20,18 @@ struct DirectoryProbe {
     virtual std::expected<long, int> filesystem(int fd) = 0;
     virtual std::expected<StatxFields, int> extended(int fd) = 0;
     virtual std::expected<std::uint32_t, int> flags(int fd) = 0;
+    virtual std::expected<std::uint64_t, int> subvolume(int) { return std::unexpected(EOPNOTSUPP); }
 };
 enum class Filesystem { generic, ext4_family, btrfs };
 enum class Casefold { unknown, disabled, enabled };
+enum class SubvolumeIdSource { unknown, statx, ioctl };
 struct DirectoryInfo {
     Filesystem filesystem{Filesystem::generic};
     std::optional<long> filesystem_type;
     std::optional<std::uint64_t> mount_id;
     std::optional<std::uint32_t> inode_flags;
+    std::optional<std::uint64_t> subvolume;
+    SubvolumeIdSource subvolume_source{SubvolumeIdSource::unknown};
     // A directory-local hint only; never changes stored names or query policy.
     Casefold casefold{Casefold::unknown};
     std::uint64_t attributes{}, attributes_mask{};
