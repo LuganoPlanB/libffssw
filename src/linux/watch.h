@@ -60,13 +60,15 @@ struct WatchStart {
 class DeltaTree;
 class WatchSession {
 public:
+    using ScanOperation = std::function<std::expected<SourceSnapshot,ffssw_status>(WalkOptions)>;
     explicit WatchSession(std::unique_ptr<WatchEvents> events = native_watch_events(),
         WatchTopology topology = native_watch_topology)
         : events_(std::move(events)), topology_reader_(std::move(topology)) {}
     // Root is borrowed for this call. TreeSource obtains an independent offset.
     // Successful covered scans retain the active event source in this session.
     std::expected<WatchStart, ffssw_status> scan(int root, ScanCancellation = {},
-        WalkOptions = {}, std::size_t max_attempts = 4, DeltaTree* = nullptr);
+        WalkOptions = {}, std::size_t max_attempts = 4, DeltaTree* = nullptr,
+        const ScanOperation* = nullptr);
     // Collection only: L9 owns retention until transactional publication.
     std::expected<WatchHints, ffssw_status> observe(std::uint64_t epoch);
     bool add_directory(int fd) { return active_ && events_->add(fd); }

@@ -24,6 +24,7 @@ struct WalkOptions {
     // A true result means the visitor already supplied its cached descendants.
     std::function<bool(std::size_t)> reuse;
     std::function<void(int)> listing; // diagnostic: actual directory enumeration
+    std::function<void()> catalogue; // diagnostic: actual catalogue construction
 };
 // Every root component must be a real directory, not a symlink. Descendants are never followed
 // through symlinks. Each opened directory is pinned and checked against lstat;

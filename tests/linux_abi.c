@@ -67,7 +67,7 @@ int main(int argc, char **argv) {
             CHECK(!failed && !skipped && !cursor.volume_serial && !cursor.journal_id && !cursor.next_usn);
         }
         failed = (ffssw_index *)1; rebuilt = 99;
-        CHECK(ffssw_restore_volume(ffssw_root_directory_fd(descriptors[i]), checkpoint, 7, NULL, NULL, &failed, &rebuilt) == FFSSW_UNSUPPORTED);
+        CHECK(ffssw_restore_volume(ffssw_root_directory_fd(descriptors[i]), NULL, 0, NULL, NULL, &failed, &rebuilt) == FFSSW_INVALID_ARGUMENT);
         CHECK(!failed && !rebuilt);
     }
     CHECK(ffssw_open_folder(root, units, cancelled, &polls, &index, &skipped) == FFSSW_CANCELLED);
