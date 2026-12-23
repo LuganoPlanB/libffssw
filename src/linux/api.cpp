@@ -44,15 +44,20 @@ extern "C" ffssw_status ffssw_open_folder(const uint16_t *root, size_t units,
         return *skipped ? FFSSW_PARTIAL : FFSSW_OK;
     });
 }
-// Replaced by the live-root and persistence milestones.
-extern "C" ffssw_status ffssw_open_volume(ffssw_root root, ffssw_scan_cancel,
-    void *, ffssw_index **out, uint64_t *skipped, ffssw_volume_cursor *cursor) {
+extern "C" ffssw_status ffssw_open_volume(ffssw_root root, ffssw_scan_cancel cancel,
+    void *context, ffssw_index **out, uint64_t *skipped, ffssw_volume_cursor *cursor) {
     if (out) *out = nullptr;
     if (skipped) *skipped = 0;
     if (cursor) *cursor = {};
     if (!out || !skipped || !cursor || !ffssw::valid_root(root, FFSSW_ROOT_DIRECTORY_FD))
         return FFSSW_INVALID_ARGUMENT;
-    return FFSSW_UNSUPPORTED;
+    return boundary([&]() -> ffssw_status {
+        auto index = ffssw::linux_fs::make_live_index(root.value, {cancel, context});
+        if (!index) return index.error();
+        *skipped = (*index)->generation.skipped;
+        *out = index->release();
+        return *skipped ? FFSSW_PARTIAL : FFSSW_OK;
+    });
 }
 extern "C" ffssw_status ffssw_restore_volume(ffssw_root root, const uint16_t *input,
     size_t units, ffssw_scan_cancel, void *, ffssw_index **out, uint32_t *rebuilt) {

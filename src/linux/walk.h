@@ -25,4 +25,7 @@ struct WalkOptions {
 // this is a best-effort view, not an atomic namespace snapshot.
 std::expected<std::uint64_t, ffssw_status> walk(
     const char* root, const WalkVisitor&, ScanCancellation = {}, WalkOptions = {});
+// Borrowed pinned root; each traversal opens dot with an independent offset.
+std::expected<std::uint64_t, ffssw_status> walk(
+    int root, const WalkVisitor&, ScanCancellation = {}, WalkOptions = {});
 }

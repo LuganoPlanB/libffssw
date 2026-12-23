@@ -60,15 +60,12 @@ std::expected<int, ffssw_status> open_root(std::string_view path) {
     return readable;
 }
 }
-std::expected<std::uint64_t, ffssw_status> walk(const char* root,
+static std::expected<std::uint64_t, ffssw_status> walk_opened(int root,
     const WalkVisitor& visitor, ScanCancellation cancel, WalkOptions options) {
+    Fd fd(root);
     try {
-        if (!root || !*root || !visitor || !options.max_open_directories)
+        if (!visitor || !options.max_open_directories)
             return std::unexpected(FFSSW_INVALID_ARGUMENT);
-        if (cancel.requested()) return std::unexpected(FFSSW_CANCELLED);
-        auto opened_root = open_root(root);
-        if (!opened_root) return std::unexpected(opened_root.error());
-        Fd fd(*opened_root);
         struct stat root_stat{};
         if (retry([&] { return ::fstat(fd.value, &root_stat); }) < 0)
             return std::unexpected(error(errno));
@@ -159,6 +156,30 @@ std::expected<std::uint64_t, ffssw_status> walk(const char* root,
         }
         if (cancel.requested()) return std::unexpected(FFSSW_CANCELLED);
         return skipped;
+    } catch (const std::bad_alloc&) { return std::unexpected(FFSSW_OUT_OF_MEMORY); }
+      catch (...) { return std::unexpected(FFSSW_INTERNAL_ERROR); }
+}
+std::expected<std::uint64_t, ffssw_status> walk(const char* root,
+    const WalkVisitor& visitor, ScanCancellation cancel, WalkOptions options) {
+    try {
+        if (!root || !*root || !visitor || !options.max_open_directories)
+            return std::unexpected(FFSSW_INVALID_ARGUMENT);
+        if (cancel.requested()) return std::unexpected(FFSSW_CANCELLED);
+        auto opened = open_root(root);
+        if (!opened) return std::unexpected(opened.error());
+        return walk_opened(*opened, visitor, cancel, std::move(options));
+    } catch (const std::bad_alloc&) { return std::unexpected(FFSSW_OUT_OF_MEMORY); }
+      catch (...) { return std::unexpected(FFSSW_INTERNAL_ERROR); }
+}
+std::expected<std::uint64_t, ffssw_status> walk(int root,
+    const WalkVisitor& visitor, ScanCancellation cancel, WalkOptions options) {
+    try {
+        if (!visitor || !options.max_open_directories) return std::unexpected(FFSSW_INVALID_ARGUMENT);
+        if (cancel.requested()) return std::unexpected(FFSSW_CANCELLED);
+        const int opened = retry([&] { return ::openat(root, ".",
+            O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW); });
+        if (opened < 0) return std::unexpected(error(errno));
+        return walk_opened(opened, visitor, cancel, std::move(options));
     } catch (const std::bad_alloc&) { return std::unexpected(FFSSW_OUT_OF_MEMORY); }
       catch (...) { return std::unexpected(FFSSW_INTERNAL_ERROR); }
 }
