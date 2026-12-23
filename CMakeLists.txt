@@ -378,6 +378,38 @@ if(BUILD_TESTING)
 
     get_filename_component(linker_directory "${CMAKE_LINKER}" DIRECTORY)
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+    if(CMAKE_VS_PLATFORM_NAME STREQUAL "x64")
+        option(FFSSW_REQUIRE_LANGUAGE_EXAMPLES "Require optional language toolchains for example tests" OFF)
+        find_program(FFSSW_EXAMPLE_RUSTC NAMES rustc)
+        find_program(FFSSW_EXAMPLE_DOTNET NAMES dotnet)
+        if(FFSSW_REQUIRE_LANGUAGE_EXAMPLES)
+            if(NOT EXISTS "${FFSSW_EXAMPLE_RUSTC}")
+                message(FATAL_ERROR "The Rust example test requires rustc.")
+            endif()
+            if(NOT EXISTS "${FFSSW_EXAMPLE_DOTNET}")
+                message(FATAL_ERROR "The C# example test requires dotnet.")
+            endif()
+        endif()
+        function(add_installed_example language source)
+            add_test(NAME example_${language} COMMAND Python3::Interpreter
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/example_installed.py"
+                "--cmake=${CMAKE_COMMAND}" "--build=${CMAKE_CURRENT_BINARY_DIR}"
+                "--config=$<CONFIG>" "--source=${CMAKE_CURRENT_SOURCE_DIR}/examples/${source}"
+                "--fixture=${CMAKE_CURRENT_SOURCE_DIR}/tests/examples"
+                "--test-root=${FFSSW_PACKAGE_TEST_ROOT}" "--generator=${CMAKE_GENERATOR}"
+                "--generator-instance=${CMAKE_GENERATOR_INSTANCE}"
+                "--generator-toolset=${CMAKE_GENERATOR_TOOLSET}"
+                "--language=${language}" ${ARGN})
+            set_tests_properties(example_${language} PROPERTIES TIMEOUT 120)
+            if(NOT FFSSW_REQUIRE_LANGUAGE_EXAMPLES)
+                set_tests_properties(example_${language} PROPERTIES SKIP_RETURN_CODE 77)
+            endif()
+        endfunction()
+        add_installed_example(python python/search.py)
+        add_installed_example(rust rust/search.rs "--tool=${FFSSW_EXAMPLE_RUSTC}"
+            "--msvc-linker=${CMAKE_LINKER}")
+        add_installed_example(dotnet dotnet "--tool=${FFSSW_EXAMPLE_DOTNET}")
+    endif()
     if(TARGET ffssw_search)
         add_test(NAME cli_search COMMAND Python3::Interpreter
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_search.py"
