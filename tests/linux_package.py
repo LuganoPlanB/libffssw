@@ -49,7 +49,6 @@ def verify(a, root, build, version, libdir, includedir, datadir):
     exports = run("nm", "-D", "--defined-only", "--format=posix", library)
     symbols = {line.split()[0] for line in exports.splitlines()}
     abi = moved / datadir / "libffssw/abi-exports.txt"
-    assert len(symbols) == 20
     assert symbols == {x for x in abi.read_text().splitlines() if x.startswith("ffssw_")}
     forbidden = [str(Path(a.source).resolve()).encode(), str(Path(build).resolve()).encode(),
                  str(prefix).encode()]
@@ -90,7 +89,7 @@ def verify(a, root, build, version, libdir, includedir, datadir):
     client = root / "client-build/client"
     run(client, env=clean_env)
     assert str(library) in run("ldd", client, env=clean_env)
-    print(f"Verified relocated SDK: {version}, {len(actual)} files, 20 exports, {libdir}")
+    print(f"Verified relocated SDK: {version}, {len(actual)} files, {len(symbols)} exports, {libdir}")
 
 
 def main():

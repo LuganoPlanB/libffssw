@@ -6,6 +6,14 @@
 #include <sys/stat.h>
 
 namespace ffssw::linux_fs {
+inline EntryMetadata entry_metadata(const struct stat& st) {
+    const bool regular = S_ISREG(st.st_mode);
+    const bool has_size = regular && st.st_size >= 0;
+    return {has_size ? static_cast<std::uint64_t>(st.st_size) : 0,
+            st.st_mtim.tv_sec, static_cast<std::uint32_t>(st.st_mtim.tv_nsec),
+            static_cast<std::uint32_t>(st.st_mode), true, has_size, true, regular};
+}
+
 // Names are borrowed for the synchronous call only. The returned token becomes
 // the parent for children. Non-directory objects (including links) are leaves.
 using WalkVisitor = std::function<std::expected<std::size_t, ffssw_status>(

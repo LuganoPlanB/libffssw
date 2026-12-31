@@ -40,6 +40,10 @@ struct query_release {
     void operator()(ffssw_query *handle) const noexcept { ffssw_query_release(handle); }
 };
 
+struct change_release {
+    void operator()(ffssw_change_cursor *handle) const noexcept { ffssw_changes_release(handle); }
+};
+
 inline int poll_stop(void *context) noexcept {
     return static_cast<const std::stop_token *>(context)->stop_requested();
 }
@@ -121,6 +125,17 @@ public:
         return copy_text(ffssw_name_copy, id, storage);
     }
 
+    /** Read the pinned catalogue and filesystem metadata for an entry. */
+    [[nodiscard]] std::expected<ffssw_inventory_entry, ffssw_status>
+    entry(ffssw_entry_id id) const noexcept {
+        ffssw_inventory_entry value{};
+        value.size = FFSSW_INVENTORY_ENTRY_V1_SIZE;
+        const auto status = ffssw_inventory_get_entry(handle_.get(), id, &value);
+        if (status != FFSSW_OK)
+            return std::unexpected(status);
+        return value;
+    }
+
     void cancel() const noexcept { ffssw_query_cancel(handle_.get()); }
 
 private:
@@ -155,6 +170,42 @@ struct open_info {
     ffssw_status status;
     uint64_t skipped;
     ffssw_volume_cursor cursor;
+};
+
+/** A pinned inventory with its ordinal enumeration cursor and generation information. */
+struct inventory_view {
+    query entries;
+    ffssw_inventory_info info;
+};
+
+/** A bounded page cursor for one publication transition. */
+class change_cursor {
+public:
+    change_cursor(change_cursor &&) noexcept = default;
+    change_cursor &operator=(change_cursor &&) noexcept = default;
+
+    [[nodiscard]] std::expected<std::span<ffssw_change>, ffssw_status>
+    next_page(std::span<ffssw_change> storage) noexcept {
+        size_t written{};
+        const auto status = ffssw_changes_next(handle_.get(), storage.data(), storage.size(), &written);
+        if (status != FFSSW_OK)
+            return std::unexpected(status);
+        return storage.first(written);
+    }
+
+    void cancel() const noexcept { ffssw_changes_cancel(handle_.get()); }
+
+private:
+    friend class index;
+    explicit change_cursor(ffssw_change_cursor *handle) noexcept : handle_(handle) {}
+    std::unique_ptr<ffssw_change_cursor, detail::change_release> handle_;
+};
+
+/** The destination inventory and replay or reconciliation information. */
+struct inventory_changes {
+    query current;
+    change_cursor hints;
+    ffssw_change_info info;
 };
 
 /** One static folder, live Linux tree or Windows NTFS index.
@@ -193,6 +244,32 @@ public:
     }
 
     [[nodiscard]] open_info opening() const noexcept { return opening_; }
+
+    /** Pin the current generation for complete, bounded enumeration. */
+    [[nodiscard]] std::expected<inventory_view, ffssw_status> inventory() const noexcept {
+        ffssw_inventory_info info{};
+        info.size = FFSSW_INVENTORY_INFO_V1_SIZE;
+        ffssw_query *raw{};
+        const auto status = ffssw_inventory_open(handle_.get(), &info, &raw);
+        if (status != FFSSW_OK)
+            return std::unexpected(status);
+        return inventory_view{query(raw), info};
+    }
+
+    /** Compare a previous pinned inventory with the latest publication. */
+    [[nodiscard]] std::expected<inventory_changes, ffssw_status> changes(
+        const query *previous = nullptr, std::stop_token stop = {}) const noexcept {
+        ffssw_change_info info{};
+        info.size = FFSSW_CHANGE_INFO_V1_SIZE;
+        ffssw_query *current{};
+        ffssw_change_cursor *hints{};
+        const auto status = ffssw_changes_open(handle_.get(),
+            previous ? previous->handle_.get() : nullptr,
+            stop.stop_possible() ? detail::poll_stop : nullptr, &stop, &info, &current, &hints);
+        if (status != FFSSW_OK)
+            return std::unexpected(status);
+        return inventory_changes{query(current), change_cursor(hints), info};
+    }
 
     [[nodiscard]] std::expected<query, ffssw_status> search(
         std::span<const uint16_t> term = {}, uint32_t mode = FFSSW_MATCH_EXACT) const noexcept {

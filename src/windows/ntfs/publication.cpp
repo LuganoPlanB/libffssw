@@ -26,7 +26,7 @@ class VolumeSource final : public NtfsSource {
                  std::shared_ptr<DirectoryIo> directories)
         : drive_(drive), io_(std::move(io)), directories_(std::move(directories)) {}
 
-    SourceCapabilities capabilities() const noexcept override { return {true, true}; }
+    SourceCapabilities capabilities() const noexcept override { return {true, true, true}; }
 
     std::expected<SourceSnapshot, ffssw_status>
     scan(ScanCancellation cancel) override {
@@ -51,7 +51,8 @@ class VolumeSource final : public NtfsSource {
         auto next = replay(drive_, saved, *io_, *directories_, cancel.probe, cancel.context);
         if (!next)
             return std::unexpected(replay_error(next.error()));
-        return SourceChanges{before.token, to_source(std::move(next->view))};
+        return SourceChanges{before.token, to_source(std::move(next->view)),
+                             std::move(next->content)};
     }
 
   private:

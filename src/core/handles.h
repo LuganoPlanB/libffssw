@@ -23,6 +23,10 @@ struct ffssw_index {
         uint32_t state{FFSSW_GENERATION_STATIC};
     } generation;
     std::unique_ptr<ffssw::Source> source;
+    // The cookie is allocated only when a consumer opens an inventory.
+    mutable std::shared_ptr<const ffssw::InventoryOwner> inventory_owner;
+    ffssw::SourceChanges::ContentHints content_hints;
+    bool rebuilt_publication{};
 
   private:
     std::mutex writer_;

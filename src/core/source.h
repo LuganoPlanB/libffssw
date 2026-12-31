@@ -7,6 +7,8 @@ namespace ffssw {
 // Providers own the contents. A token identifies a source, stream and position.
 using SourceToken = std::vector<std::byte>;
 
+struct InventoryOwner {};
+
 struct SourceSnapshot {
     std::shared_ptr<const Snapshot> snapshot;
     uint64_t skipped{};
@@ -16,11 +18,16 @@ struct SourceSnapshot {
 struct SourceChanges {
     SourceToken from;
     SourceSnapshot next;
+    struct ContentHints {
+        std::vector<uint64_t> touched; // sorted file references within a stable namespace
+        bool verify_all{true};
+    } content;
 };
 
 struct SourceCapabilities {
     bool incremental{};
     bool resume{};
+    bool stable_identities{};
 };
 
 struct Source {

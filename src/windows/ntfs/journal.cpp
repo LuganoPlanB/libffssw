@@ -141,7 +141,8 @@ parents(std::shared_ptr<const Snapshot> owner,
                 if (!names.insert(item.name).second)
                     return std::unexpected(Error{Code::malformed});
                 auto added =
-                    builder.add(mapped.at(parent), item.identity, item.name, item.kind);
+                    builder.add(mapped.at(parent), item.identity, item.name, item.kind,
+                                item.metadata);
                 if (!added)
                     return std::unexpected(Error{Code::malformed});
                 auto found = old_names.find(item.name);
@@ -159,7 +160,7 @@ parents(std::shared_ptr<const Snapshot> owner,
                     return std::unexpected(Error{Code::cancelled});
                 auto added =
                     builder.add(mapped.at(parent), old.entries()[id].identity,
-                                old.name(id), old.entries()[id].kind);
+                                old.name(id), old.entries()[id].kind, old.metadata(id));
                 if (!added)
                     return std::unexpected(Error{Code::malformed});
                 mapped[id] = *added;
@@ -195,7 +196,18 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
         return std::unexpected(volume.error());
     if (*volume != saved.view.volume)
         return std::unexpected(Error{Code::io, ERROR_JOURNAL_ENTRY_DELETED});
-    ReplayState candidate = saved;
+    ReplayState candidate{saved.view};
+    constexpr std::size_t touch_limit = 4096;
+    constexpr DWORD content_reasons =
+        USN_REASON_DATA_OVERWRITE | USN_REASON_DATA_EXTEND | USN_REASON_DATA_TRUNCATION |
+        USN_REASON_NAMED_DATA_OVERWRITE | USN_REASON_NAMED_DATA_EXTEND |
+        USN_REASON_NAMED_DATA_TRUNCATION | USN_REASON_STREAM_CHANGE |
+        USN_REASON_BASIC_INFO_CHANGE;
+    constexpr DWORD known_reasons = content_reasons | USN_REASON_FILE_CREATE |
+        USN_REASON_FILE_DELETE | USN_REASON_RENAME_OLD_NAME | USN_REASON_RENAME_NEW_NAME |
+        USN_REASON_CLOSE;
+    std::set<uint64_t> touched;
+    bool verify_content = false;
     std::wstring root = L"\\\\?\\";
     root += drive;
     root += L":\\";
@@ -242,6 +254,14 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
                 const auto reason = record.reason;
                 if (record.usn.value < cursor || record.usn.value >= next)
                     return std::unexpected(Error{Code::malformed});
+                if (!reason || (reason & ~known_reasons))
+                    verify_content = true;
+                if (reason & content_reasons) {
+                    if (touched.size() < touch_limit)
+                        touched.insert(record.file);
+                    else if (!touched.contains(record.file))
+                        verify_content = true;
+                }
                 constexpr DWORD simple =
                     USN_REASON_FILE_CREATE | USN_REASON_FILE_DELETE |
                     USN_REASON_CLOSE | USN_REASON_DATA_OVERWRITE |
@@ -276,6 +296,11 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
                 fresh->journal.id != fence->id)
                 return std::unexpected(
                     Error{Code::io, ERROR_JOURNAL_ENTRY_DELETED});
+            // Enumeration captures its own journal fence. When it differs
+            // from the replay position, the inventory can still account for
+            // names while content writes in the interval need verification.
+            if (fresh->journal.next.value != cursor)
+                verify_content = true;
             auto view = reconcile(root, std::move(*fresh), directories, cancel,
                                   context);
             if (!view)
@@ -293,8 +318,10 @@ replay(wchar_t drive, const ReplayState &saved, Io &io,
         if (!readable(*after, candidate.view.journal))
             return std::unexpected(
                 Error{Code::io, ERROR_JOURNAL_ENTRY_DELETED});
-        if (after->next.value == candidate.view.journal.next.value)
+        if (after->next.value == candidate.view.journal.next.value) {
+            candidate.content = {{touched.begin(), touched.end()}, verify_content};
             return candidate;
+        }
     }
     return std::unexpected(Error{Code::no_progress});
 }

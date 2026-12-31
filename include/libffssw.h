@@ -469,6 +469,154 @@ FFSSW_API ffssw_status ffssw_path_copy(const ffssw_query *query,
  */
 FFSSW_API ffssw_status ffssw_name_copy(const ffssw_query *query,
     ffssw_entry_id id, uint16_t *buffer, size_t capacity, size_t *required);
+
+#define FFSSW_INVENTORY_INFO_V1_SIZE UINT32_C(56)
+#define FFSSW_INVENTORY_ENTRY_V1_SIZE UINT32_C(72)
+#define FFSSW_INVENTORY_KIND_UNKNOWN UINT32_C(0)
+#define FFSSW_INVENTORY_KIND_FILE UINT32_C(1)
+#define FFSSW_INVENTORY_KIND_DIRECTORY UINT32_C(2)
+#define FFSSW_INVENTORY_HAS_IDENTITY UINT32_C(1)
+#define FFSSW_INVENTORY_HAS_NATIVE_ATTRIBUTES UINT32_C(2)
+#define FFSSW_INVENTORY_HAS_FILE_SIZE UINT32_C(4)
+#define FFSSW_INVENTORY_HAS_MODIFIED_TIME UINT32_C(8)
+#define FFSSW_INVENTORY_REGULAR_FILE UINT32_C(16)
+
+/** Generation and coverage captured atomically with an inventory cursor. */
+typedef struct ffssw_inventory_info {
+    uint32_t size; /**< Set to the available byte size. */
+    uint32_t state; /**< FFSSW_GENERATION_* at the time of pinning. */
+    uint64_t generation; /**< Publication number within this index. */
+    uint64_t skipped; /**< Coverage omissions in this generation. */
+    uint64_t entries; /**< Total names in the cursor, excluding the synthetic root. */
+    ffssw_volume_cursor cursor; /**< NTFS replay position, or zero. */
+} ffssw_inventory_info;
+
+/** Opaque source identity. Compare all fields within the documented source scope. */
+typedef struct ffssw_object_identity {
+    uint64_t scope;
+    uint64_t low;
+    uint64_t high;
+} ffssw_object_identity;
+
+/** Information about a named occurrence in the cursor's pinned snapshot. */
+typedef struct ffssw_inventory_entry {
+    uint32_t size; /**< Set to the available byte size. */
+    uint32_t flags; /**< FFSSW_INVENTORY_HAS_* and FFSSW_INVENTORY_REGULAR_FILE. */
+    ffssw_entry_id parent; /**< Snapshot-local parent ID, zero for a direct child of the root. */
+    uint32_t name_units; /**< Basename length in UTF-16 units, excluding the trailing NUL. */
+    uint32_t kind; /**< FFSSW_INVENTORY_KIND_*. File kind includes non-directory special entries. */
+    uint32_t native_attributes; /**< Linux st_mode or Windows file attributes. */
+    ffssw_object_identity identity; /**< Hard links share identity where the source knows it. */
+    uint64_t file_size; /**< Observed regular file size in bytes. */
+    int64_t modified_seconds; /**< Observed modification time, seconds since the Unix epoch. */
+    uint32_t modified_nanoseconds; /**< Fraction of a second, in [0, 999999999]. */
+    uint32_t reserved; /**< Set to zero by the library. */
+} ffssw_inventory_entry;
+
+/** @brief Pin the current generation for bounded enumeration.
+ *
+ * Use ffssw_query_next() to page through every named occurrence in the
+ * normal ordinal order. Use ffssw_path_copy() and ffssw_name_copy() for
+ * reversible root-relative paths and names. The cursor survives refresh,
+ * shutdown and index release. A stale or partial inventory can be read;
+ * inspect its captured state and skipped count before reconciling names.
+ *
+ * info and out are required. Initialize info->size to at least
+ * FFSSW_INVENTORY_INFO_V1_SIZE. On success only the V1 prefix is written.
+ * On failure info stays untouched and out, if provided, receives NULL.
+ * Release the returned cursor with ffssw_query_release().
+ */
+FFSSW_API ffssw_status ffssw_inventory_open(const ffssw_index *index,
+    ffssw_inventory_info *info, ffssw_query **out);
+
+/** @brief Read pinned information for a named entry on any query.
+ *
+ * ID zero and out-of-range IDs are invalid. Initialize out->size to at
+ * least FFSSW_INVENTORY_ENTRY_V1_SIZE. Only the V1 prefix is written on
+ * success. Absent fields are zero and must be checked via flags. Metadata
+ * reflects the provider's recorded observations, including entries
+ * retained from earlier listings. Cache restores can lack metadata.
+ * FFSSW_INVENTORY_REGULAR_FILE is meaningful when native attributes are
+ * present. It excludes symlinks, Windows reparse points and special files.
+ *
+ * Compare identities on the same selected source and within the same
+ * snapshot. Linux identities can change across publications. On NTFS, the
+ * identity retains the full file reference including the sequence number.
+ */
+FFSSW_API ffssw_status ffssw_inventory_get_entry(const ffssw_query *query,
+    ffssw_entry_id id, ffssw_inventory_entry *out);
+
+/** Single-reader cursor for one publication transition. */
+typedef struct ffssw_change_cursor ffssw_change_cursor;
+
+#define FFSSW_CHANGE_INFO_V1_SIZE UINT32_C(80)
+#define FFSSW_CHANGES_RECONCILE UINT32_C(1)
+#define FFSSW_CHANGES_VERIFY_CONTENT UINT32_C(2)
+#define FFSSW_CHANGES_STATIC UINT32_C(4)
+#define FFSSW_CHANGES_GAP UINT32_C(8)
+#define FFSSW_CHANGES_PARTIAL UINT32_C(16)
+#define FFSSW_CHANGES_UNCONFIRMED UINT32_C(32)
+#define FFSSW_CHANGES_LIMIT UINT32_C(64)
+
+#define FFSSW_CHANGE_CREATE UINT32_C(1)
+#define FFSSW_CHANGE_WRITE UINT32_C(2)
+#define FFSSW_CHANGE_RENAME UINT32_C(3)
+#define FFSSW_CHANGE_REMOVE UINT32_C(4)
+
+/** Whether the transition can be replayed and the coverage of its destination. */
+typedef struct ffssw_change_info {
+    uint32_t size; /**< Set to the available byte size. */
+    uint32_t flags; /**< FFSSW_CHANGES_* flags. */
+    uint64_t from_generation; /**< Prior cursor's generation, or zero when absent. */
+    uint64_t hints; /**< Number of change records available. */
+    ffssw_inventory_info inventory; /**< The pinned destination's full generation information. */
+} ffssw_change_info;
+
+/** One path-level hint. Resolve IDs against their respective inventories. */
+typedef struct ffssw_change {
+    uint32_t kind; /**< One of FFSSW_CHANGE_*. */
+    ffssw_entry_id before; /**< ID on the prior inventory, or zero for create. */
+    ffssw_entry_id after; /**< ID on the current inventory, or zero for remove. */
+    uint32_t reserved; /**< Set to zero by the library. */
+} ffssw_change;
+
+/** @brief Compare a pinned inventory with the current publication.
+ *
+ * previous is the source-bound generation token and must be an inventory
+ * cursor from this open index. Retain it until its hints have been applied.
+ * A NULL, foreign, or missed token, a rebuild, incomplete coverage, and a
+ * static root return FFSSW_OK with FFSSW_CHANGES_RECONCILE and no hints.
+ * FFSSW_CHANGES_PARTIAL means one or both inventories have omissions.
+ * Only a confirmed complete inventory permits reconciliation of absences.
+ * Static indexes must be reopened to observe later filesystem changes.
+ *
+ * Hints describe final path changes between observations, with removals
+ * first, then renames and upserts. An observed rename may be expressed
+ * as removal and creation if identity is ambiguous. A WRITE is an upsert,
+ * including a replacement at the same path or an observed metadata change.
+ * Reread current eligible content on create, write and rename.
+ * FFSSW_CHANGES_VERIFY_CONTENT requires independent content validation of
+ * all current eligible paths, including those absent from the hint page.
+ * Native journal hints also describe observations, without a content hash
+ * or a point-in-time filesystem guarantee.
+ *
+ * info, current and out are required. Initialize info->size to at least
+ * FFSSW_CHANGE_INFO_V1_SIZE. Only the V1 prefix is written on success.
+ * On failure info stays untouched and both supplied handles receive NULL.
+ * cancel is optional. Release current with ffssw_query_release() and out
+ * with ffssw_changes_release(). The new inventory can be the next token.
+ */
+FFSSW_API ffssw_status ffssw_changes_open(const ffssw_index *index,
+    const ffssw_query *previous, ffssw_scan_cancel cancel, void *context,
+    ffssw_change_info *info, ffssw_query **current, ffssw_change_cursor **out);
+/** Read a bounded page. Zero written with FFSSW_OK means exhaustion. */
+FFSSW_API ffssw_status ffssw_changes_next(ffssw_change_cursor *cursor,
+    ffssw_change *records, size_t capacity, size_t *written);
+/** Permanently cancel paging. May be called while a page is being read. */
+FFSSW_API void ffssw_changes_cancel(ffssw_change_cursor *cursor);
+/** Release a cursor after its calls finish. Accepts NULL. */
+FFSSW_API void ffssw_changes_release(ffssw_change_cursor *cursor);
+
 /** @brief Release an owned query.
  *
  * Wait for all calls to finish. Release each handle only once.

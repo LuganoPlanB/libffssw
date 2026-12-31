@@ -1,8 +1,10 @@
 #pragma once
 #include "inventory.h"
+#include "core/source.h"
 namespace ffssw::ntfs {
 struct ReplayState {
     VolumeSnapshot view;
+    SourceChanges::ContentHints content;
 };
 // Transactional: caller state remains usable on failure. Cursor freshness does
 // not imply complete metadata coverage: view.skipped remains authoritative.

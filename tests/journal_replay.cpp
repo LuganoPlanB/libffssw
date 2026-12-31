@@ -1,5 +1,34 @@
 #include "support/journal_fixture.h"
 #include "support/live_fixture.h"
+
+static void write_between_replay_and_enumeration() {
+    Fixture fixture;
+    const std::wstring root = L"\\\\?\\D:\\";
+    const EntryMetadata metadata{12, 100, 0, FILE_ATTRIBUTE_NORMAL, true, true, true, true};
+    fixture.pages[root].entries = {{u"old", {42, 20, 0}, EntryKind::file},
+        {u"same", {42, 30, 0}, EntryKind::file, false, metadata}};
+    fixture.records = {{20, 5, {}, 0, u"old"}, {30, 5, {}, 0, u"same"}};
+    auto initial = reconcile(root, {42, {7, {}, {}, {}}, fixture.records}, fixture);
+    CHECK(initial);
+
+    fixture.pages[root].entries[0].name = u"renamed";
+    fixture.records[0].name = u"renamed";
+    fixture.event(20, 5, u"renamed", USN_REASON_RENAME_NEW_NAME);
+    fixture.after_read = [&] {
+        fixture.event(30, 5, u"same", USN_REASON_DATA_OVERWRITE);
+    };
+
+    auto refreshed = replay(L'D', {*initial}, fixture, fixture);
+    CHECK(refreshed && !fixture.after_read && fixture.enums > 0);
+    CHECK(refreshed->view.journal.next.value == 200);
+    CHECK(refreshed->content.touched.empty() && refreshed->content.verify_all);
+    const auto names = manifest(*refreshed->view.snapshot);
+    CHECK(names.contains(u"renamed") && names.contains(u"same") && !names.contains(u"old"));
+    for (auto id : refreshed->view.snapshot->ordered_ids())
+        if (refreshed->view.snapshot->name(id) == u"same")
+            CHECK(refreshed->view.snapshot->metadata(id) == metadata);
+}
+
 static void run() {
     Fixture f;
     const std::wstring root = L"\\\\?\\D:\\";
@@ -32,9 +61,18 @@ static void run() {
     CHECK(f.lists == lists_before + 1 && f.enums == 0);
     checkpoint();
     CHECK(f.enums == 0);
+    // Same-name data changes may retain every catalogue metadata field.
+    // The publication still has the full file reference for invalidation.
+    f.event(20, 10, u"x", USN_REASON_DATA_OVERWRITE);
+    auto content = replay(L'D', state, f, f);
+    CHECK(content && !content->content.verify_all &&
+          content->content.touched == std::vector<uint64_t>{20});
+    CHECK(manifest(*content->view.snapshot) == manifest(*state.view.snapshot));
+    checkpoint();
     f.pages[root + L"B"].entries = {{u"y", {42, 20, 0}}};
     f.event(20, 11, u"y", USN_REASON_HARD_LINK_CHANGE);
     checkpoint();
+    CHECK(state.content.verify_all);
     f.event(20, 10, u"x", USN_REASON_RENAME_OLD_NAME);
     checkpoint();
     f.pages[root + L"A"].entries[0].name = u"z";
@@ -117,6 +155,7 @@ static void run() {
                       42}};
     auto noop = replay(L'D', wide, broad, broad);
     CHECK(noop);
+    CHECK(!noop->content.verify_all && noop->content.touched.empty());
     CHECK(noop->view.snapshot == wide.view.snapshot && broad.lists == 0 &&
           broad.enums == 0);
     broad.event(99, 5, u"new", USN_REASON_FILE_CREATE);
@@ -189,6 +228,7 @@ int main(int argc, char **) {
     try {
         if (argc > 1)
             return live();
+        write_between_replay_and_enumeration();
         run();
         return 0;
     } catch (const std::exception &e) {

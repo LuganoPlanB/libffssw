@@ -65,7 +65,8 @@ std::expected<SourceSnapshot, ffssw_status> DeltaTree::reconcile(int root,
             if (!name) return std::unexpected(FFSSW_INTERNAL_ERROR);
             auto space = spaces.intern(record.metadata.st_dev, record.info, record.uncertainty);
             BatchEntry entry{{*scope, static_cast<std::uint64_t>(record.metadata.st_ino), space},
-                *name, S_ISDIR(record.metadata.st_mode) ? EntryKind::directory : EntryKind::file};
+                *name, S_ISDIR(record.metadata.st_mode) ? EntryKind::directory : EntryKind::file,
+                entry_metadata(record.metadata)};
             auto added = builder.append(record.parent, std::span{&entry, 1}, cancel);
             if (!added) return std::unexpected(added.error() == CatalogError::cancelled ?
                 FFSSW_CANCELLED : FFSSW_INTERNAL_ERROR);
