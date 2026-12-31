@@ -170,6 +170,45 @@ struct Block {
         changed.wait(lock, [&] { return released; });
     }
 };
+bool inventory_during_publication(const fs::path& root) {
+    std::unique_ptr<ffssw_index> index;
+    Block block;
+    WalkOptions options;
+    options.directory = [&](int, const DirectoryInfo&, bool) { block.directory(); };
+    const int fd = open(root.c_str(), O_RDONLY | O_DIRECTORY);
+    CHECK(fd >= 0);
+    auto opened = make_live_index(fd, {}, options);
+    close(fd);
+    CHECK(opened);
+    index = std::move(*opened);
+    const auto original = independent(root);
+    std::ofstream(root / "inventory-new") << "new";
+    { std::lock_guard lock(block.mutex); block.enabled = true; }
+    block.refresh = std::async(std::launch::async, [&] {
+        return ffssw_refresh(index.get(), nullptr, nullptr);
+    });
+    { std::unique_lock lock(block.mutex);
+      CHECK(block.changed.wait_for(lock, std::chrono::seconds(2), [&] { return block.entered; })); }
+    ffssw_inventory_info info{};
+    info.size = sizeof(info);
+    ffssw_query* raw{};
+    CHECK(ffssw_inventory_open(index.get(), &info, &raw) == FFSSW_OK);
+    Query pinned{raw, ffssw_query_release};
+    CHECK(info.state == FFSSW_GENERATION_STALE && info.generation == 0);
+    CHECK(info.entries == original.size() && info.skipped == 0);
+    block.release();
+    CHECK(block.refresh.wait_for(std::chrono::seconds(2)) == std::future_status::ready);
+    CHECK(block.refresh.get() == FFSSW_OK);
+    CHECK(ffssw_inventory_open(index.get(), &info, &raw) == FFSSW_OK);
+    Query next{raw, ffssw_query_release};
+    CHECK(info.state == FFSSW_GENERATION_FRESH && info.generation == 1);
+    CHECK(info.entries == original.size() + 1);
+    index.reset();
+    CHECK(listing(pinned.get()) == original);
+    CHECK(listing(next.get()) == independent(root));
+    return true;
+}
+
 bool shutdown_blocked(const fs::path& root) {
     int fd = open(root.c_str(), O_RDONLY | O_DIRECTORY); CHECK(fd >= 0);
     // Declare the owner before the harness: destructor must settle both calls before release.
@@ -199,5 +238,6 @@ bool shutdown_blocked(const fs::path& root) {
 }
 int main() {
     char pattern[] = "publication-XXXXXX"; if (!mkdtemp(pattern)) return 1; Tree tree{pattern};
-    return publication(tree.path) && shutdown_blocked(tree.path) ? 0 : 1;
+    return publication(tree.path) && inventory_during_publication(tree.path) &&
+        shutdown_blocked(tree.path) ? 0 : 1;
 }

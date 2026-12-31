@@ -350,7 +350,68 @@ numbers, and directory listings to recover additional links. See
 [folder_walk](https://github.com/LuganoPlanB/libffssw/blob/main/tests/folder_walk.cpp)
 and [source_entries](https://github.com/LuganoPlanB/libffssw/blob/main/tests/source_entries.cpp).
 
+## Enumerate a pinned inventory
+
+Set `ffssw_inventory_info.size` to `FFSSW_INVENTORY_INFO_V1_SIZE` and call
+`ffssw_inventory_open`. The library captures the generation, state, skipped
+count, NTFS journal position (if available) and number of entries together.
+Use `ffssw_query_next` with a caller-sized array until a successful page is
+empty. Each page follows unsigned UTF-16 basename order with occurrence ID
+as the tie breaker. Use `ffssw_query_cancel` to stop paging and
+`ffssw_query_release` to free the cursor. In C++23, `index::inventory()`
+returns the same state and a move-only query.
+
+Each ID can be resolved through `ffssw_name_copy`, `ffssw_path_copy` and
+`ffssw_inventory_get_entry`. Initialize the latter's size field to
+`FFSSW_INVENTORY_ENTRY_V1_SIZE`. The entry includes its parent ID, kind, and
+flags indicating the available identity, native attributes, file size and
+modification time. The same objects are available via the C++ query's
+`name()`, `path()` and `entry()` methods. Use `FFSSW_INVENTORY_REGULAR_FILE`
+when native attributes are present to distinguish content candidates from
+symlinks, reparse points and special files. Observed metadata stays pinned
+with the cursor and can predate publication when a provider retained a
+listing. A cache restore may lack optional metadata until another listing
+supplies it.
+
+Compare object identities within the selected source and pinned generation.
+They identify hard-linked objects where the provider can resolve them,
+while occurrence IDs identify separate names. Linux scope values can change
+across publications. Consumers should start reconciliation from a suitably
+fresh enumeration and treat omissions in a partial inventory as unknown.
+
 ## Follow changes, detect gaps and restore
+
+After applying one inventory, retain its cursor as a generation token and
+call `ffssw_refresh` to observe later changes. Pass that token to
+`ffssw_changes_open` or to `index::changes()` in C++23. Each transition
+returns the next pinned inventory and a bounded cursor over remove, rename,
+create and write hints. Resolve old IDs on the token and new IDs on the
+returned inventory. Apply the hints in order and advance the token only
+after downstream updates complete. A retry from the same token is safe
+while the compared publication is current.
+
+These are net changes between published inventories. A rename chain can
+therefore yield a single move or a remove and a create. Stable NTFS
+references allow unambiguous file rename hints. Scoped Linux object
+identities can change on each publication, so Linux uses remove and create
+for renamed paths. NTFS journal write evidence invalidates all occurrences
+of a written reference even when a listing retained unchanged metadata.
+When `FFSSW_CHANGES_VERIFY_CONTENT` is set, validate current eligible
+content independently even for paths absent from the hint page. Linux
+sets this flag for new publications because directory events, polling and
+recorded attributes cannot confirm complete content coverage. NTFS can
+set it for unclassified journal activity, when its write tracking exceeds
+its bounds, or when re-enumeration changes the journal position.
+
+`FFSSW_CHANGES_RECONCILE` means the cursor contains no hints. Start from the
+returned inventory and its captured state. A partial inventory permits
+confirming observed paths while keeping omissions unknown. Rebuild a live
+index after a provider gap and use a complete fresh inventory for removals.
+Reopen a static index to inspect a later state. A restart, foreign cursor
+or missed publication requires reconciliation, since the token is scoped
+to one open index. To bound work the comparison refuses snapshots with
+more than 1,000,000 catalogue rows (including the synthetic root) or
+transitions with more than 65,536 candidate hints before rename pairing.
 
 A source advertises incremental updates and resume separately. The adapter
 owns the token format. The core checks continuity between the installed

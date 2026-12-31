@@ -1,6 +1,7 @@
 #include "inventory.h"
 #include "root.h"
 #include "core/handles.h"
+#include "windows/entry_metadata.h"
 #include "publication.h"
 #include <cstring>
 #include <map>
@@ -24,23 +25,29 @@ std::wstring child(const std::wstring &path, std::u16string_view name) {
 Error scan_error(CatalogError error) {
     return {error == CatalogError::cancelled ? Code::cancelled : Code::malformed};
 }
-} // namespace
-std::expected<ObjectKey, Error>
-WindowsDirectories::identity(const std::wstring &path) {
-    auto handle = windows::own_file(CreateFileW(
+auto open_entry(const std::wstring &path) {
+    return windows::own_file(CreateFileW(
         path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         nullptr, OPEN_EXISTING,
         FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
-    if (!handle)
-        return std::unexpected(Error{Code::io, GetLastError()});
+}
+std::expected<ObjectKey, Error> identity_from_handle(HANDLE handle) {
     FILE_ID_INFO info{};
-    if (!GetFileInformationByHandleEx(handle.get(), FileIdInfo, &info,
+    if (!GetFileInformationByHandleEx(handle, FileIdInfo, &info,
                                       sizeof(info)))
         return std::unexpected(Error{Code::io, GetLastError()});
     ObjectKey id{info.VolumeSerialNumber};
     std::memcpy(&id.low, info.FileId.Identifier, 8);
     std::memcpy(&id.high, info.FileId.Identifier + 8, 8);
     return id;
+}
+} // namespace
+std::expected<ObjectKey, Error>
+WindowsDirectories::identity(const std::wstring &path) {
+    auto handle = open_entry(path);
+    if (!handle)
+        return std::unexpected(Error{Code::io, GetLastError()});
+    return identity_from_handle(handle.get());
 }
 std::expected<DirectoryPage, Error>
 WindowsDirectories::list(const std::wstring &path, CancellationProbe cancel, void *context) {
@@ -72,16 +79,21 @@ WindowsDirectories::list(const std::wstring &path, CancellationProbe cancel, voi
             std::u16string units;
             for (auto u : name)
                 units += static_cast<char16_t>(u);
-            auto id = identity(child(path, units));
-            if (id)
+            auto entry = open_entry(child(path, units));
+            if (!entry) {
+                ++page.skipped;
+            } else if (auto id = identity_from_handle(entry.get())) {
+                BY_HANDLE_FILE_INFORMATION info{};
+                const bool observed = GetFileInformationByHandle(entry.get(), &info) != 0;
+                const auto attributes = observed ? info.dwFileAttributes : data.dwFileAttributes;
                 page.entries.push_back(
                     {std::move(units), *id,
-                     data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY
-                         ? EntryKind::directory : EntryKind::file,
-                     (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) !=
-                         0});
-            else
+                     attributes & FILE_ATTRIBUTE_DIRECTORY ? EntryKind::directory : EntryKind::file,
+                     (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0,
+                     observed ? windows::entry_metadata(info) : EntryMetadata{}});
+            } else {
                 ++page.skipped;
+            }
         }
         if (cancelled())
             return std::unexpected(Error{Code::cancelled});
@@ -190,7 +202,7 @@ std::expected<VolumeSnapshot, Error> reconcile(const std::wstring &root,
                     continue;
                 }
                 const auto offset = batch.size();
-                batch.push_back({item.identity, item.name, item.kind});
+                batch.push_back({item.identity, item.name, item.kind, item.metadata});
                 const auto &original = *objects.at(item.identity.low);
                 if (original.parent == current.file && original.name == item.name)
                     matched_primary.insert(item.identity.low);

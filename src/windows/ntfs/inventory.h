@@ -9,6 +9,7 @@ struct DirectoryEntry {
     ObjectKey identity;
     EntryKind kind{EntryKind::unknown};
     bool reparse{};
+    EntryMetadata metadata{};
 };
 struct DirectoryPage {
     std::vector<DirectoryEntry> entries;

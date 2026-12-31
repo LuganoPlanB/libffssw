@@ -1,7 +1,7 @@
 #include "folder.h"
 #include "core/handles.h"
 #define WIN32_LEAN_AND_MEAN
-#include "resources.h"
+#include "entry_metadata.h"
 #include <algorithm>
 #include <new>
 
@@ -31,9 +31,6 @@ struct NativeSource final : Source {
             if (name != L"." && name != L"..") {
                 Item item;
                 for (auto unit : name) item.name.push_back(static_cast<char16_t>(unit));
-                item.kind = data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY
-                    ? EntryKind::directory : EntryKind::file;
-                item.reparse = (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
                 // Open the entry itself, never a reparse target, to preserve hard-link identity.
                 const auto entry_path = child_path(path, name);
                 BY_HANDLE_FILE_INFORMATION info{};
@@ -45,6 +42,10 @@ struct NativeSource final : Source {
                     valid = file && GetFileInformationByHandle(file.get(), &info);
                 }
                 if (valid) {
+                    item.kind = info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY
+                        ? EntryKind::directory : EntryKind::file;
+                    item.reparse = (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+                    item.metadata = windows::entry_metadata(info);
                     item.identity = {info.dwVolumeSerialNumber,
                         (uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow, 0};
                     result.items.push_back(std::move(item));
@@ -80,7 +81,7 @@ std::expected<void, ffssw_status> scan(const std::wstring& root, Source& source,
         batch.clear();
         for (const auto& item : listing.items) {
             if (cancel.requested()) return std::unexpected(FFSSW_CANCELLED);
-            batch.push_back({item.identity, item.name, item.kind});
+            batch.push_back({item.identity, item.name, item.kind, item.metadata});
         }
         auto first_id = builder.append(current.parent, batch, cancel);
         if (!first_id) return std::unexpected(status(first_id.error()));
@@ -139,7 +140,10 @@ extern "C" ffssw_status ffssw_open_folder(const uint16_t* root, size_t units,
         auto index = std::make_unique<ffssw_index>();
         ffssw::folder::NativeSource source;
         auto status = ffssw::folder::walk(path, source, cancel, context, index->snapshot, *skipped);
-        if (status == FFSSW_OK || status == FFSSW_PARTIAL) *out = index.release();
+        if (status == FFSSW_OK || status == FFSSW_PARTIAL) {
+            index->generation.skipped = *skipped;
+            *out = index.release();
+        }
         return status;
     } catch (const std::bad_alloc&) { return FFSSW_OUT_OF_MEMORY; }
     catch (...) { return FFSSW_INTERNAL_ERROR; }

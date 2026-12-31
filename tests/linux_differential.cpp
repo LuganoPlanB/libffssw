@@ -19,6 +19,7 @@ using namespace ffssw;
 using namespace ffssw::linux_fs;
 using Index = std::unique_ptr<ffssw_index, decltype(&ffssw_index_release)>;
 using Query = std::unique_ptr<ffssw_query, decltype(&ffssw_query_release)>;
+using Changes = std::unique_ptr<ffssw_change_cursor, decltype(&ffssw_changes_release)>;
 static uint64_t seed;
 static unsigned phase;
 static std::string mode_name;
@@ -86,6 +87,53 @@ static Paths read(ffssw_query* q) {
         }
     }
     return result;
+}
+static Query inventory(ffssw_index* index) {
+    ffssw_inventory_info info{};
+    info.size = sizeof(info);
+    ffssw_query* raw{};
+    REQUIRE(ffssw_inventory_open(index, &info, &raw) == FFSSW_OK);
+    return {raw, ffssw_query_release};
+}
+static void check_changes(ffssw_index* index, ffssw_query* prior, const fs::path& root,
+                          Paths expected, bool gap) {
+    ffssw_change_info info{};
+    info.size = sizeof(info);
+    ffssw_query* raw{};
+    ffssw_change_cursor* hints{};
+    REQUIRE(ffssw_changes_open(index, prior, nullptr, nullptr, &info, &raw, &hints) == FFSSW_OK);
+    Query current(raw, ffssw_query_release);
+    Changes changes(hints, ffssw_changes_release);
+    REQUIRE(info.flags & FFSSW_CHANGES_VERIFY_CONTENT);
+    REQUIRE(!info.inventory.skipped);
+    if (gap) {
+        REQUIRE((info.flags & (FFSSW_CHANGES_RECONCILE | FFSSW_CHANGES_GAP)) ==
+            (FFSSW_CHANGES_RECONCILE | FFSSW_CHANGES_GAP));
+        REQUIRE(info.hints == 0);
+    } else {
+        REQUIRE(!(info.flags & FFSSW_CHANGES_RECONCILE));
+    }
+    size_t read_hints{};
+    ffssw_change page[2];
+    for (size_t count;; read_hints += count) {
+        REQUIRE(ffssw_changes_next(changes.get(), page, std::size(page), &count) == FFSSW_OK);
+        if (!count) break;
+        for (size_t i = 0; i < count; ++i) {
+            if (page[i].before) {
+                const auto old = expected.find(bytes(copy(prior, page[i].before, false)));
+                REQUIRE(old != expected.end());
+                expected.erase(old);
+            }
+            if (page[i].after)
+                expected.insert(bytes(copy(current.get(), page[i].after, false)));
+        }
+    }
+    REQUIRE(read_hints == info.hints);
+    const auto cold = oracle(root, 0);
+    if (!gap)
+        REQUIRE(expected == cold);
+    if (info.inventory.state == FFSSW_GENERATION_FRESH)
+        REQUIRE(read(current.get()) == cold);
 }
 static void compare(ffssw_index* index, const fs::path& root) {
     for (unsigned flags : {0u, FFSSW_QUERY_FILES_ONLY, FFSSW_QUERY_DIRECTORIES_ONLY})
@@ -160,6 +208,7 @@ static void run(const fs::path& base, const char* executable, const std::string&
         auto source = make_watch_source(fd, options, std::move(injected), []()->std::expected<std::string,ffssw_status>{ return "stable"; }); REQUIRE(source);
         auto initial = (*source)->scan({}); REQUIRE(initial);
         made = std::make_unique<ffssw_index>(initial->snapshot); made->token = initial->token; made->source = std::move(*source);
+        made->generation.state = FFSSW_GENERATION_FRESH;
     } else { auto result = make_live_index(fd, {}, options); REQUIRE(result); made = std::move(*result); }
     Index index(made.release(), ffssw_index_release); compare(index.get(), tree);
     for (phase = 0; phase < 8; ++phase) {
@@ -168,9 +217,23 @@ static void run(const fs::path& base, const char* executable, const std::string&
             REQUIRE(ffssw_checkpoint(index.get(), text.data(), text.size()) == FFSSW_OK);
         }
         auto expected = oracle(tree, 0);
+        auto prior = inventory(index.get());
         std::vector<Query> pinned; for (int i = 0; i < 3; ++i) pinned.push_back(query(index.get()));
         auto edit = dirs[random() % dirs.size()] / ("edit-" + std::to_string(phase)); std::ofstream(edit).put('x');
-        if (phase % 2) fs::rename(edit, edit.string() + "-renamed");
+        if (phase % 2) {
+            fs::rename(edit, edit.string() + "-intermediate");
+            fs::rename(edit.string() + "-intermediate", edit.string() + "-renamed");
+        }
+        const auto same_name = tree / "same-basename";
+        const auto previous_time = fs::last_write_time(same_name);
+        std::ofstream(same_name).put(static_cast<char>('0' + phase));
+        fs::last_write_time(same_name, previous_time);
+        if (phase % 2 == 0) {
+            const auto temp = tree / "replace-temp";
+            std::ofstream(temp).put(static_cast<char>('0' + phase));
+            fs::last_write_time(temp, previous_time);
+            fs::rename(temp, same_name);
+        }
         if (phase == 4) fs::remove(tree / "anchor");
         if (phase == 2) fs::rename(dirs.back() / "hard-link", dirs[1] / "moved-link");
         if (mode == "btrfs") probe.epoch += 100000;
@@ -178,10 +241,13 @@ static void run(const fs::path& base, const char* executable, const std::string&
         if (events) {
             events->gap = true;
             REQUIRE(ffssw_refresh(index.get(), nullptr, nullptr) == FFSSW_REBUILD_REQUIRED);
+            check_changes(index.get(), prior.get(), tree, expected, true);
             REQUIRE(ffssw_rebuild(index.get(), cancel, nullptr) == FFSSW_CANCELLED);
             REQUIRE(ffssw_refresh(index.get(), nullptr, nullptr) == FFSSW_REBUILD_REQUIRED);
             REQUIRE(ffssw_rebuild(index.get(), nullptr, nullptr) == FFSSW_OK);
         } else REQUIRE(ffssw_refresh(index.get(), nullptr, nullptr) == FFSSW_OK);
+        check_changes(index.get(), prior.get(), tree, expected, events != nullptr);
+        REQUIRE(std::ifstream(same_name).get() == '0' + static_cast<int>(phase));
         compare(index.get(), tree);
         std::vector<std::future<Paths>> readers;
         for (auto& q : pinned) readers.push_back(std::async(std::launch::async, [p = q.get()] { return read(p); }));

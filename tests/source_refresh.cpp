@@ -120,11 +120,43 @@ void scripted_changes() {
 
 void cancelled_ntfs_rebuild() {
     auto fixture = std::make_shared<Fixture>();
-    const auto view = reconcile(L"\\\\?\\D:\\", {42, {7, {}, {}, {}}, {}}, *fixture);
+    const std::wstring root = L"\\\\?\\D:\\";
+    fixture->records = {{20, 5, {}, 0, u"original"}};
+    fixture->pages[root] = {{{u"original", {42, 20, 0}, EntryKind::file},
+                            {u"alias", {42, 20, 0}, EntryKind::file}}};
+    const auto view = reconcile(root, {42, {7, {}, {}, {}}, fixture->records}, *fixture);
     CHECK(view);
     auto index = make_live_index(L'D', *view, fixture, fixture);
+    CHECK(ffssw_refresh(index.get(), nullptr, nullptr) == FFSSW_OK);
+    ffssw_inventory_info inventory{};
+    inventory.size = sizeof(inventory);
+    ffssw_query* raw{};
+    CHECK(ffssw_inventory_open(index.get(), &inventory, &raw) == FFSSW_OK);
+    std::unique_ptr<ffssw_query, decltype(&ffssw_query_release)> before(raw, ffssw_query_release);
+    auto changes = [&](const ffssw_query *previous, ffssw_change_info &info) {
+        ffssw_change_cursor* hints{};
+        ffssw_query* next{};
+        info.size = sizeof(info);
+        CHECK(ffssw_changes_open(index.get(), previous, nullptr, nullptr, &info, &next, &hints) == FFSSW_OK);
+        return std::pair{std::unique_ptr<ffssw_query, decltype(&ffssw_query_release)>(next, ffssw_query_release),
+                         std::unique_ptr<ffssw_change_cursor, decltype(&ffssw_changes_release)>(hints, ffssw_changes_release)};
+    };
+    fixture->event(20, 5, u"original", USN_REASON_DATA_OVERWRITE);
+    CHECK(ffssw_refresh(index.get(), nullptr, nullptr) == FFSSW_OK);
+    ffssw_change_info info{};
+    auto [after, page] = changes(before.get(), info);
+    CHECK(!info.flags && info.hints == 2);
+    for (unsigned i = 0; i < 2; ++i) {
+        ffssw_change hint{};
+        size_t written{};
+        CHECK(ffssw_changes_next(page.get(), &hint, 1, &written) == FFSSW_OK && written == 1);
+        CHECK(hint.kind == FFSSW_CHANGE_WRITE);
+    }
     ++fixture->journal;
     CHECK(ffssw_refresh(index.get(), nullptr, nullptr) == FFSSW_REBUILD_REQUIRED);
+    auto gap = changes(after.get(), info);
+    CHECK(info.hints == 0 && (info.flags & FFSSW_CHANGES_GAP));
+    CHECK(info.inventory.state == FFSSW_GENERATION_REBUILD_REQUIRED);
     CHECK(ffssw_rebuild(index.get(), [](void *) { return 1; }, nullptr) == FFSSW_CANCELLED);
     CHECK(generation(*index).state == FFSSW_GENERATION_REBUILD_REQUIRED);
     CHECK(ffssw_rebuild(index.get(), nullptr, nullptr) == FFSSW_OK);

@@ -10,6 +10,7 @@ struct Item {
     ObjectKey identity;
     EntryKind kind{EntryKind::unknown};
     bool reparse{};
+    EntryMetadata metadata{};
 };
 struct Listing { std::vector<Item> items; bool failed{}; uint64_t skipped{}; bool cancelled{}; };
 // Narrow injection boundary; a listing failure may retain previously read items.

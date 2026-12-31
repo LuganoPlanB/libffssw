@@ -1,4 +1,5 @@
 #include "abi_query.h"
+#include "core/changes.h"
 #include "core/handles.h"
 #include "libffssw.h"
 #include <algorithm>
@@ -6,6 +7,12 @@
 #include <limits>
 #include <new>
 #include <type_traits>
+
+struct ffssw_change_cursor {
+    std::vector<ffssw_change> hints;
+    std::size_t position{};
+    std::atomic<bool> cancelled{false};
+};
 
 namespace {
 template <class Operation>
@@ -17,6 +24,66 @@ ffssw_status boundary(Operation operation) noexcept {
     } catch (...) {
         return FFSSW_INTERNAL_ERROR;
     }
+}
+
+struct PinnedInventory {
+    std::unique_ptr<ffssw_query> query;
+    ffssw::SourceChanges::ContentHints content;
+    bool rebuilt{};
+    bool stable_identities{};
+};
+
+std::expected<PinnedInventory, ffssw_status> pin_inventory(const ffssw_index &index,
+                                                           bool with_changes) {
+    PinnedInventory result;
+    std::shared_ptr<const ffssw::Snapshot> snapshot;
+    std::shared_ptr<const ffssw::InventoryOwner> owner;
+    ffssw_inventory_info captured{};
+    {
+        std::lock_guard lock(index.mutex);
+        snapshot = index.snapshot;
+        if (!snapshot)
+            return std::unexpected(FFSSW_INVALID_ARGUMENT);
+        if (!index.inventory_owner)
+            index.inventory_owner = std::make_shared<const ffssw::InventoryOwner>();
+        owner = index.inventory_owner;
+        captured = {FFSSW_INVENTORY_INFO_V1_SIZE, index.generation.state,
+                    index.generation.generation, index.generation.skipped,
+                    snapshot->searchable_entries().size(), ffssw::abi_platform::cursor(index)};
+        if (with_changes) {
+            result.content = index.content_hints;
+            result.rebuilt = index.rebuilt_publication;
+            result.stable_identities = index.source && index.source->capabilities().stable_identities;
+        }
+    }
+    auto matcher = QueryLiteral::create({}, ffssw::MatchMode::exact);
+    if (!matcher)
+        return std::unexpected(FFSSW_INTERNAL_ERROR);
+    result.query = std::make_unique<ffssw_query>(std::move(snapshot), std::move(*matcher));
+    result.query->inventory_owner = std::move(owner);
+    result.query->inventory_info = captured;
+    return result;
+}
+
+uint32_t reconciliation_flags(const ffssw_query *before, const PinnedInventory &after) {
+    const auto &next = after.query->inventory_info;
+    const bool comparable = before && before->inventory_owner == after.query->inventory_owner;
+    uint32_t flags = 0;
+    if (next.state == FFSSW_GENERATION_STATIC)
+        flags |= FFSSW_CHANGES_STATIC;
+    if (next.skipped || (comparable && before->inventory_info.skipped))
+        flags |= FFSSW_CHANGES_PARTIAL;
+    if (!comparable || next.state == FFSSW_GENERATION_REBUILD_REQUIRED)
+        flags |= FFSSW_CHANGES_GAP;
+    if (next.state == FFSSW_GENERATION_STALE || next.state == FFSSW_GENERATION_SHUTDOWN ||
+        (comparable && before->inventory_info.state != FFSSW_GENERATION_FRESH &&
+         before->inventory_info.state != FFSSW_GENERATION_STATIC))
+        flags |= FFSSW_CHANGES_UNCONFIRMED;
+    if (comparable && before->inventory_info.generation != next.generation &&
+        (after.rebuilt || !next.generation ||
+         before->inventory_info.generation != next.generation - 1))
+        flags |= FFSSW_CHANGES_GAP;
+    return flags ? flags | FFSSW_CHANGES_RECONCILE | FFSSW_CHANGES_VERIFY_CONTENT : 0;
 }
 
 template <typename Matcher>
@@ -309,6 +376,156 @@ ffssw_name_copy(const ffssw_query *query, ffssw_entry_id id,
     std::ranges::copy(name, buffer);
     buffer[name.size()] = 0;
     return FFSSW_OK;
+}
+
+extern "C" ffssw_status ffssw_inventory_open(const ffssw_index *index,
+    ffssw_inventory_info *info, ffssw_query **out) {
+    static_assert(sizeof(ffssw_inventory_info) == FFSSW_INVENTORY_INFO_V1_SIZE);
+    if (out)
+        *out = nullptr;
+    if (!index || !info || !out)
+        return FFSSW_INVALID_ARGUMENT;
+    uint32_t size;
+    std::memcpy(&size, info, sizeof(size));
+    if (size < FFSSW_INVENTORY_INFO_V1_SIZE)
+        return FFSSW_INVALID_ARGUMENT;
+
+    return boundary([&]() -> ffssw_status {
+        auto pinned = pin_inventory(*index, false);
+        if (!pinned)
+            return pinned.error();
+        auto captured = pinned->query->inventory_info;
+        captured.size = size;
+        std::memcpy(info, &captured, sizeof(captured));
+        *out = pinned->query.release();
+        return FFSSW_OK;
+    });
+}
+
+extern "C" ffssw_status ffssw_inventory_get_entry(const ffssw_query *query,
+    ffssw_entry_id id, ffssw_inventory_entry *out) {
+    static_assert(sizeof(ffssw_inventory_entry) == FFSSW_INVENTORY_ENTRY_V1_SIZE);
+    if (!query || !out || id == ffssw::root_id || id >= query->snapshot->entries().size())
+        return FFSSW_INVALID_ARGUMENT;
+    uint32_t size;
+    std::memcpy(&size, out, sizeof(size));
+    if (size < FFSSW_INVENTORY_ENTRY_V1_SIZE)
+        return FFSSW_INVALID_ARGUMENT;
+
+    const auto &entry = query->snapshot->entries()[id];
+    const auto metadata = query->snapshot->metadata(id);
+    ffssw_inventory_entry value{};
+    value.size = size;
+    value.parent = entry.parent;
+    value.name_units = entry.name_length;
+    if (entry.kind == ffssw::EntryKind::directory)
+        value.kind = FFSSW_INVENTORY_KIND_DIRECTORY;
+    else if (entry.kind == ffssw::EntryKind::file)
+        value.kind = FFSSW_INVENTORY_KIND_FILE;
+    else
+        value.kind = FFSSW_INVENTORY_KIND_UNKNOWN;
+    if (entry.identity != ffssw::ObjectKey{}) {
+        value.flags |= FFSSW_INVENTORY_HAS_IDENTITY;
+        value.identity = {entry.identity.scope, entry.identity.low, entry.identity.high};
+    }
+    if (metadata.has_attributes) {
+        value.flags |= FFSSW_INVENTORY_HAS_NATIVE_ATTRIBUTES;
+        if (metadata.regular_file)
+            value.flags |= FFSSW_INVENTORY_REGULAR_FILE;
+        value.native_attributes = metadata.native_attributes;
+    }
+    if (metadata.has_size) {
+        value.flags |= FFSSW_INVENTORY_HAS_FILE_SIZE;
+        value.file_size = metadata.file_size;
+    }
+    if (metadata.has_modified) {
+        value.flags |= FFSSW_INVENTORY_HAS_MODIFIED_TIME;
+        value.modified_seconds = metadata.modified_seconds;
+        value.modified_nanoseconds = metadata.modified_nanoseconds;
+    }
+    std::memcpy(out, &value, sizeof(value));
+    return FFSSW_OK;
+}
+
+extern "C" ffssw_status ffssw_changes_open(const ffssw_index *index,
+    const ffssw_query *previous, ffssw_scan_cancel cancel, void *context,
+    ffssw_change_info *info, ffssw_query **current, ffssw_change_cursor **out) {
+    static_assert(sizeof(ffssw_change_info) == FFSSW_CHANGE_INFO_V1_SIZE);
+    static_assert(sizeof(ffssw_change) == 16);
+    if (current)
+        *current = nullptr;
+    if (out)
+        *out = nullptr;
+    if (!index || !info || !current || !out)
+        return FFSSW_INVALID_ARGUMENT;
+    uint32_t size;
+    std::memcpy(&size, info, sizeof(size));
+    if (size < FFSSW_CHANGE_INFO_V1_SIZE)
+        return FFSSW_INVALID_ARGUMENT;
+
+    return boundary([&]() -> ffssw_status {
+        const ffssw::ScanCancellation stop{cancel, context};
+        if (stop.requested())
+            return FFSSW_CANCELLED;
+        auto next = pin_inventory(*index, true);
+        if (!next)
+            return next.error();
+        const auto &destination = next->query->inventory_info;
+        const auto from = previous ? previous->inventory_info.generation : 0;
+        auto flags = reconciliation_flags(previous, *next);
+        auto changes = std::make_unique<ffssw_change_cursor>();
+        if (!flags && from != destination.generation) {
+            if (next->content.verify_all)
+                flags |= FFSSW_CHANGES_VERIFY_CONTENT;
+            if (previous->snapshot != next->query->snapshot || !next->content.touched.empty()) {
+                auto compared = ffssw::compare_inventories(*previous->snapshot, *next->query->snapshot,
+                    next->stable_identities, next->content, stop);
+                if (!compared && compared.error() != FFSSW_REBUILD_REQUIRED)
+                    return compared.error();
+                if (!compared || compared->limited) {
+                    flags |= FFSSW_CHANGES_RECONCILE | FFSSW_CHANGES_VERIFY_CONTENT;
+                    flags |= compared ? FFSSW_CHANGES_LIMIT : FFSSW_CHANGES_GAP;
+                } else {
+                    changes->hints = std::move(compared->hints);
+                }
+            }
+        }
+        if (stop.requested())
+            return FFSSW_CANCELLED;
+        const ffssw_change_info captured{size, flags, from, changes->hints.size(), destination};
+        std::memcpy(info, &captured, sizeof(captured));
+        *current = next->query.release();
+        *out = changes.release();
+        return FFSSW_OK;
+    });
+}
+
+extern "C" ffssw_status ffssw_changes_next(ffssw_change_cursor *cursor,
+    ffssw_change *records, size_t capacity, size_t *written) {
+    if (written)
+        *written = 0;
+    if (!cursor || !records || !capacity || !written)
+        return FFSSW_INVALID_ARGUMENT;
+    const auto count = std::min(capacity, cursor->hints.size() - cursor->position);
+    for (std::size_t i = 0; i < count; ++i) {
+        if (cursor->cancelled.load(std::memory_order_relaxed))
+            return FFSSW_CANCELLED;
+        records[i] = cursor->hints[cursor->position + i];
+    }
+    if (cursor->cancelled.load(std::memory_order_relaxed))
+        return FFSSW_CANCELLED;
+    cursor->position += count;
+    *written = count;
+    return FFSSW_OK;
+}
+
+extern "C" void ffssw_changes_cancel(ffssw_change_cursor *cursor) {
+    if (cursor)
+        cursor->cancelled.store(true, std::memory_order_relaxed);
+}
+
+extern "C" void ffssw_changes_release(ffssw_change_cursor *cursor) {
+    delete cursor;
 }
 
 extern "C" void ffssw_query_release(ffssw_query *query) {

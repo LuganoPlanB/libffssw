@@ -1,4 +1,5 @@
 #include "handles.h"
+#include <limits>
 
 ffssw_status ffssw_index::refresh(bool rebuild, ffssw_scan_cancel cancel, void *context) {
     if (!source)
@@ -17,6 +18,8 @@ ffssw_status ffssw_index::refresh(bool rebuild, ffssw_scan_cancel cancel, void *
         previous_state = generation.state;
         if (!rebuild && previous_state == FFSSW_GENERATION_REBUILD_REQUIRED)
             return FFSSW_REBUILD_REQUIRED;
+        if (generation.generation == std::numeric_limits<uint64_t>::max())
+            return FFSSW_INTERNAL_ERROR;
         if (!rebuild)
             before = {snapshot, generation.skipped, token};
         if (previous_state != FFSSW_GENERATION_REBUILD_REQUIRED)
@@ -47,6 +50,7 @@ ffssw_status ffssw_index::refresh(bool rebuild, ffssw_scan_cancel cancel, void *
             return failure(FFSSW_CANCELLED);
 
         ffssw::SourceSnapshot next;
+        ffssw::SourceChanges::ContentHints content;
         bool duplicate = false;
         if (rebuild) {
             auto scanned = source->scan({Cancellation::check, &cancellation});
@@ -66,6 +70,7 @@ ffssw_status ffssw_index::refresh(bool rebuild, ffssw_scan_cancel cancel, void *
                 duplicate = true;
             }
             next = std::move(batch->next);
+            content = std::move(batch->content);
         }
         if (!next.snapshot || ((capabilities.incremental || capabilities.resume) && next.token.empty()))
             return failure(FFSSW_REBUILD_REQUIRED);
@@ -87,6 +92,8 @@ ffssw_status ffssw_index::refresh(bool rebuild, ffssw_scan_cancel cancel, void *
                 previous_token_ = std::move(before.token);
             snapshot = std::move(next.snapshot);
             token = std::move(next.token);
+            content_hints = std::move(content);
+            rebuilt_publication = rebuild;
             generation = {next.skipped, generation.generation + 1,
                           capabilities.incremental ? FFSSW_GENERATION_FRESH : FFSSW_GENERATION_STATIC};
         }

@@ -27,5 +27,7 @@ struct ffssw_query {
     std::size_t position{};
     std::atomic<bool> cancelled{false};
     std::unique_ptr<StructuredQuery> structured;
+    std::shared_ptr<const ffssw::InventoryOwner> inventory_owner;
+    ffssw_inventory_info inventory_info{};
 };
 #endif

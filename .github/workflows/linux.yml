@@ -68,7 +68,8 @@ jobs:
       - name: Collect ABI exports
         run: |
           nm -D --defined-only --format=posix "$RUNNER_TEMP/linux/build/libffssw.so" | awk '{print $1}' | LC_ALL=C sort > "$RUNNER_TEMP/linux/exports.txt"
-          test "$(wc -l < "$RUNNER_TEMP/linux/exports.txt")" -eq 20
+          grep '^ffssw_' docs/abi-exports.txt | LC_ALL=C sort > "$RUNNER_TEMP/linux/expected-exports.txt"
+          diff -u "$RUNNER_TEMP/linux/expected-exports.txt" "$RUNNER_TEMP/linux/exports.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

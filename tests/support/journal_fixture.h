@@ -11,6 +11,7 @@
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <utility>
 using namespace ffssw;
 using namespace ffssw::ntfs;
 #define CHECK(x)                                                               \
@@ -53,6 +54,7 @@ struct Fixture : Io, DirectoryIo {
     bool stuck{}, fail{}, fail_enum{}, duplicate = true;
     bool churn{};
     std::function<void()> during;
+    std::function<void()> after_read;
     std::expected<HANDLE, Error> open(wchar_t) override {
         return reinterpret_cast<HANDLE>(1);
     }
@@ -124,6 +126,10 @@ struct Fixture : Io, DirectoryIo {
         auto size = 8 + encode(out.subspan(8), events[index]);
         if (duplicate)
             size += encode(out.subspan(size), events[index]);
+        if (after_read) {
+            auto callback = std::exchange(after_read, {});
+            callback();
+        }
         return size;
     }
     void event(uint64_t file, uint64_t parent, std::u16string name,

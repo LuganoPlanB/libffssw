@@ -50,7 +50,8 @@ std::expected<SourceSnapshot, ffssw_status> TreeSource::scan(ScanCancellation ca
             if (!name) return std::unexpected(FFSSW_INTERNAL_ERROR);
             const auto space = namespaces.intern(metadata.st_dev, info, uncertainty);
             const BatchEntry entry{{*scan_scope, static_cast<std::uint64_t>(metadata.st_ino), space},
-                *name, S_ISDIR(metadata.st_mode) ? EntryKind::directory : EntryKind::file};
+                *name, S_ISDIR(metadata.st_mode) ? EntryKind::directory : EntryKind::file,
+                entry_metadata(metadata)};
             // name remains owned and valid through this synchronous append.
             auto added = builder.append(static_cast<EntryId>(parent), std::span{&entry, 1}, cancel);
             if (!added) return std::unexpected(status(added.error()));

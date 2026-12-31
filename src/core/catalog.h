@@ -24,6 +24,20 @@ struct ObjectKey {
 
 enum class EntryKind : std::uint64_t { unknown, root, file, directory, invalid };
 
+struct EntryMetadata {
+    std::uint64_t file_size{};
+    std::int64_t modified_seconds{};
+    std::uint32_t modified_nanoseconds{};
+    std::uint32_t native_attributes{};
+    bool has_attributes{};
+    bool has_size{};
+    bool has_modified{};
+    bool regular_file{};
+
+    bool observed() const noexcept { return has_attributes || has_size || has_modified; }
+    bool operator==(const EntryMetadata&) const = default;
+};
+
 // Parent IDs address entry occurrences within a snapshot, including hard links.
 struct EntryKey {
     EntryId parent;
@@ -59,7 +73,8 @@ enum class CatalogError { invalid_root, invalid_parent, cycle, invalid_name_rang
 class Snapshot {
 public:
     static std::expected<Snapshot, CatalogError> create(
-        std::vector<Entry> entries, std::u16string arena);
+        std::vector<Entry> entries, std::u16string arena,
+        std::vector<EntryMetadata> metadata = {});
     std::span<const Entry> entries() const noexcept { return entries_; }
     std::span<const Entry> searchable_entries() const noexcept {
         return std::span{entries_}.subspan(1);
@@ -67,16 +82,21 @@ public:
     std::u16string_view name(EntryId id) const;
     EntryKey key(EntryId id) const { return {entries_.at(id).parent, name(id)}; }
     std::span<const EntryId> ordered_ids() const noexcept { return ordered_ids_; }
+    EntryMetadata metadata(EntryId id) const noexcept {
+        return metadata_.empty() ? EntryMetadata{} : metadata_[id];
+    }
     std::uint64_t logical_storage_bytes() const noexcept {
         return entries_.size() * sizeof(Entry) + arena_.size() * sizeof(char16_t)
-            + ordered_ids_.size() * sizeof(EntryId);
+            + ordered_ids_.size() * sizeof(EntryId) + metadata_.size() * sizeof(EntryMetadata);
     }
 
 private:
-    Snapshot(std::vector<Entry> entries, std::u16string arena);
+    Snapshot(std::vector<Entry> entries, std::u16string arena,
+             std::vector<EntryMetadata> metadata);
     std::vector<Entry> entries_;
     std::u16string arena_;
     std::vector<EntryId> ordered_ids_;
+    std::vector<EntryMetadata> metadata_;
 };
 
 struct ScanCancellation {
@@ -89,6 +109,7 @@ struct BatchEntry {
     ObjectKey object;
     std::u16string_view name;
     EntryKind kind{EntryKind::unknown};
+    EntryMetadata metadata{};
 };
 
 class CatalogBuilder {
@@ -96,7 +117,7 @@ public:
     CatalogBuilder();
     std::expected<EntryId, CatalogError> add(
         EntryId parent, ObjectKey identity, std::u16string_view name,
-        EntryKind kind = EntryKind::unknown);
+        EntryKind kind = EntryKind::unknown, EntryMetadata metadata = {});
     // Borrow the batch and its names only for this call. Return the first ID.
     std::expected<EntryId, CatalogError> append(
         EntryId parent, std::span<const BatchEntry> batch, ScanCancellation cancel);
@@ -105,6 +126,7 @@ public:
 private:
     std::vector<Entry> entries_;
     std::u16string arena_;
+    std::vector<EntryMetadata> metadata_;
 };
 
 // Let each adapter keep its own errors. A failed scan never reaches freeze.

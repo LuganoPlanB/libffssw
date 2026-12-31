@@ -1,10 +1,16 @@
 # ABI 2: exactly these unmangled public exports.
+ffssw_changes_cancel
+ffssw_changes_next
+ffssw_changes_open
+ffssw_changes_release
 ffssw_checkpoint
 ffssw_get_abi_version
 ffssw_get_generation
 ffssw_get_stats
 ffssw_get_version
 ffssw_index_release
+ffssw_inventory_get_entry
+ffssw_inventory_open
 ffssw_name_copy
 ffssw_open_folder
 ffssw_open_volume

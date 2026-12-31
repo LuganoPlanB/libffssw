@@ -29,7 +29,7 @@ an instrumented library must link the corresponding sanitizer runtimes as well.
 Use instrumented libraries for development.
 
 The native `linux_package` test installs and moves the SDK, verifies its file
-manifest, SONAME, 20 public ABI exports, dependencies and absence of producer
+manifest, SONAME, documented public ABI exports, dependencies and absence of producer
 paths, then builds and runs a separate CMake consumer. It repeats with custom
 relative directories, a different package version and producer tests disabled.
 

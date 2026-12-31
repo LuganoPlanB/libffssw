@@ -99,6 +99,31 @@ int main(int argc, char **argv) {
     CHECK(ffssw_rebuild(index, NULL, NULL) == FFSSW_UNSUPPORTED);
     CHECK(ffssw_checkpoint(index, checkpoint, 7) == FFSSW_UNSUPPORTED);
     CHECK(ffssw_checkpoint(NULL, checkpoint, 7) == FFSSW_INVALID_ARGUMENT);
+    {
+        struct { ffssw_inventory_info value; uint64_t tail; } info = {{0}, UINT64_MAX};
+        struct { ffssw_inventory_entry value; uint64_t tail; } entry = {{0}, UINT64_MAX};
+        info.value.size = FFSSW_INVENTORY_INFO_V1_SIZE - 1;
+        query = (ffssw_query *)1;
+        CHECK(ffssw_inventory_open(index, &info.value, &query) == FFSSW_INVALID_ARGUMENT && !query);
+        CHECK(info.value.size == FFSSW_INVENTORY_INFO_V1_SIZE - 1 && info.tail == UINT64_MAX);
+        info.value.size = sizeof(info);
+        CHECK(ffssw_inventory_open(index, &info.value, &query) == FFSSW_OK && query);
+        CHECK(info.value.size == sizeof(info) && info.tail == UINT64_MAX);
+        CHECK(info.value.entries == 2 && info.value.generation == 0 &&
+              info.value.state == FFSSW_GENERATION_STATIC && info.value.skipped == 0);
+        CHECK(ffssw_query_next(query, &id, 1, &written) == FFSSW_OK && written == 1);
+        entry.value.size = FFSSW_INVENTORY_ENTRY_V1_SIZE - 1;
+        CHECK(ffssw_inventory_get_entry(query, id, &entry.value) == FFSSW_INVALID_ARGUMENT);
+        CHECK(entry.value.size == FFSSW_INVENTORY_ENTRY_V1_SIZE - 1 && entry.tail == UINT64_MAX);
+        entry.value.size = sizeof(entry);
+        CHECK(ffssw_inventory_get_entry(query, 0, &entry.value) == FFSSW_INVALID_ARGUMENT);
+        CHECK(ffssw_inventory_get_entry(query, UINT32_MAX, &entry.value) == FFSSW_INVALID_ARGUMENT);
+        CHECK(ffssw_inventory_get_entry(query, id, &entry.value) == FFSSW_OK);
+        CHECK(entry.value.size == sizeof(entry) && entry.tail == UINT64_MAX);
+        CHECK(entry.value.kind == FFSSW_INVENTORY_KIND_FILE && entry.value.name_units == 10);
+        CHECK(entry.value.flags & FFSSW_INVENTORY_REGULAR_FILE);
+        ffssw_query_release(query); query = NULL;
+    }
     options.size = sizeof(options);
     CHECK(ffssw_query_create_ex(index, &options, &query) == FFSSW_OK);
     ffssw_query_release(query); query = NULL;
